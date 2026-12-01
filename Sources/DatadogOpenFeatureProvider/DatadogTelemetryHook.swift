@@ -41,7 +41,7 @@ extension FlagEvaluationObservation {
             value: AnyValue(openFeatureValue: details.value),
             variant: details.variant,
             reason: details.reason ?? "UNKNOWN",
-            errorCode: details.errorCode?.rawValue,
+            errorCode: details.errorCode?.canonicalName,
             allocationKey: metadata.string(DatadogProviderMetadata.allocationKey),
             evaluatedAtMs: metadata.int64(DatadogProviderMetadata.evaluatedAtMs),
             observeFullEvaluationData: metadata.bool(DatadogProviderMetadata.observeFullEvaluationData),
@@ -55,6 +55,37 @@ extension FlagEvaluationObservation {
             evaluationFeatures: metadata.features(prefix: DatadogProviderMetadata.evaluationFeaturePrefix),
             extendedEvaluationDetails: metadata.string(DatadogProviderMetadata.extendedEvaluationDetails)
         )
+    }
+}
+
+extension ErrorCode {
+    /// OpenFeature Swift 0.3.x uses an integer-backed enum, while Datadog's serialized evaluation
+    /// provenance carries the specification's canonical error-code strings.
+    var canonicalName: String {
+        switch self {
+        case .providerNotReady: return "PROVIDER_NOT_READY"
+        case .flagNotFound: return "FLAG_NOT_FOUND"
+        case .parseError: return "PARSE_ERROR"
+        case .typeMismatch: return "TYPE_MISMATCH"
+        case .targetingKeyMissing: return "TARGETING_KEY_MISSING"
+        case .invalidContext: return "INVALID_CONTEXT"
+        case .general: return "GENERAL"
+        case .providerFatal: return "PROVIDER_FATAL"
+        }
+    }
+
+    init?(canonicalName: String) {
+        switch canonicalName {
+        case "PROVIDER_NOT_READY": self = .providerNotReady
+        case "FLAG_NOT_FOUND": self = .flagNotFound
+        case "PARSE_ERROR": self = .parseError
+        case "TYPE_MISMATCH": self = .typeMismatch
+        case "TARGETING_KEY_MISSING": self = .targetingKeyMissing
+        case "INVALID_CONTEXT": self = .invalidContext
+        case "GENERAL": self = .general
+        case "PROVIDER_FATAL": self = .providerFatal
+        default: return nil
+        }
     }
 }
 

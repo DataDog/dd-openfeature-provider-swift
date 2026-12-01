@@ -81,7 +81,7 @@ public final class ExposureHook: Hook, @unchecked Sendable {
                 allocationKey: record.allocationKey,
                 targetingKey: targetingKey,
                 evaluationContext: context,
-                errorCode: record.errorCode.flatMap(ErrorCode.init(rawValue:)),
+                errorCode: record.errorCode.flatMap(ErrorCode.init(canonicalName:)),
                 features: record.publicHookFeatures.compactMapValues(FlagMetadataValue.init(splitFeature:)),
                 isExposure: isExposure,
                 isCacheHit: isExposure && record.exposureCacheHit == true
