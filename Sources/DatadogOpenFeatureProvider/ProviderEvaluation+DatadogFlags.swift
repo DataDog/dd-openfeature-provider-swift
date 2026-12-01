@@ -11,6 +11,16 @@ import OpenFeature
 // MARK: - ProviderEvaluation Extensions
 
 extension ProviderEvaluation where T == Bool {
+    init(_ result: FlagDetailsWithExposure<Bool>) {
+        self.init(
+            value: result.details.value,
+            flagMetadata: result.providerMetadata,
+            variant: result.details.variant,
+            reason: result.details.error == nil ? result.details.reason : Reason.error.rawValue,
+            errorCode: result.details.openFeatureErrorCode
+        )
+    }
+
     /// Creates ProviderEvaluation<Bool> from DatadogFlags FlagDetails<Bool>
     init(_ details: FlagDetails<Bool>) {
         self.init(details, extendedEvaluationDetails: nil)
@@ -28,6 +38,16 @@ extension ProviderEvaluation where T == Bool {
 }
 
 extension ProviderEvaluation where T == String {
+    init(_ result: FlagDetailsWithExposure<String>) {
+        self.init(
+            value: result.details.value,
+            flagMetadata: result.providerMetadata,
+            variant: result.details.variant,
+            reason: result.details.error == nil ? result.details.reason : Reason.error.rawValue,
+            errorCode: result.details.openFeatureErrorCode
+        )
+    }
+
     /// Creates ProviderEvaluation<String> from DatadogFlags FlagDetails<String>
     init(_ details: FlagDetails<String>) {
         self.init(details, extendedEvaluationDetails: nil)
@@ -45,6 +65,16 @@ extension ProviderEvaluation where T == String {
 }
 
 extension ProviderEvaluation where T == Double {
+    init(_ result: FlagDetailsWithExposure<Double>) {
+        self.init(
+            value: result.details.value,
+            flagMetadata: result.providerMetadata,
+            variant: result.details.variant,
+            reason: result.details.error == nil ? result.details.reason : Reason.error.rawValue,
+            errorCode: result.details.openFeatureErrorCode
+        )
+    }
+
     /// Creates ProviderEvaluation<Double> from DatadogFlags FlagDetails<Double>
     init(_ details: FlagDetails<Double>) {
         self.init(details, extendedEvaluationDetails: nil)
@@ -62,6 +92,16 @@ extension ProviderEvaluation where T == Double {
 }
 
 extension ProviderEvaluation where T == Int64 {
+    init(_ result: FlagDetailsWithExposure<Int>) {
+        self.init(
+            value: Int64(result.details.value),
+            flagMetadata: result.providerMetadata,
+            variant: result.details.variant,
+            reason: result.details.error == nil ? result.details.reason : Reason.error.rawValue,
+            errorCode: result.details.openFeatureErrorCode
+        )
+    }
+
     /// Specialized initializer for Int64 evaluations that handles Int->Int64 conversion
     /// from DatadogFlags FlagDetails<Int> to ProviderEvaluation<Int64>
     init(_ details: FlagDetails<Int>) {
@@ -80,6 +120,16 @@ extension ProviderEvaluation where T == Int64 {
 }
 
 extension ProviderEvaluation where T == Value {
+    init(_ result: FlagDetailsWithExposure<AnyValue>) {
+        self.init(
+            value: Value(result.details.value),
+            flagMetadata: result.providerMetadata,
+            variant: result.details.variant,
+            reason: result.details.error == nil ? result.details.reason : Reason.error.rawValue,
+            errorCode: result.details.openFeatureErrorCode
+        )
+    }
+
     /// Specialized initializer for Value evaluations that handles AnyValue->Value conversion
     /// from DatadogFlags FlagDetails<AnyValue> to ProviderEvaluation<Value>
     init(_ details: FlagDetails<AnyValue>) {
@@ -117,7 +167,28 @@ extension FlagDetails {
             metadata[DatadogProviderMetadata.allocationKey] = .string(allocationKey)
         }
         if let extendedEvaluationDetails {
-            metadata["__dd_extended_evaluation_details"] = .string(extendedEvaluationDetails)
+            metadata[DatadogProviderMetadata.extendedEvaluationDetails] = .string(extendedEvaluationDetails)
+        }
+        return metadata
+    }
+}
+
+extension FlagDetailsWithExposure {
+    var providerMetadata: [String: FlagMetadataValue] {
+        var metadata = details.providerMetadata(extendedEvaluationDetails: extendedEvaluationDetails)
+        guard let telemetry else { return metadata }
+        metadata[DatadogProviderMetadata.evaluatedAtMs] = .integer(telemetry.evaluatedAtMs)
+        metadata[DatadogProviderMetadata.observeFullEvaluationData] = .boolean(telemetry.observeFullEvaluationData)
+        metadata[DatadogProviderMetadata.evaluationTelemetryOptedOut] = .boolean(telemetry.evaluationTelemetryOptedOut)
+        metadata[DatadogProviderMetadata.doLog] = .boolean(telemetry.doLog)
+        metadata[DatadogProviderMetadata.valueType] = telemetry.valueType.map(FlagMetadataValue.string)
+        metadata[DatadogProviderMetadata.serialID] = telemetry.serialID.map { .integer(Int64($0)) }
+        metadata[DatadogProviderMetadata.exposureCacheHit] = exposure.isExposure ? .boolean(exposure.isCacheHit) : nil
+        for (key, value) in telemetry.exposureFeatures {
+            metadata[DatadogProviderMetadata.exposureFeaturePrefix + key] = FlagMetadataValue(splitFeature: value)
+        }
+        for (key, value) in telemetry.evaluationFeatures {
+            metadata[DatadogProviderMetadata.evaluationFeaturePrefix + key] = FlagMetadataValue(splitFeature: value)
         }
         return metadata
     }

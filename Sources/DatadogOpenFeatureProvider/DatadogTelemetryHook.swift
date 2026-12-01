@@ -1,0 +1,111 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2025-Present Datadog, Inc.
+ */
+
+import OpenFeature
+@_spi(Internal)
+import DatadogFlags
+
+/// Observes the final OpenFeature result before application hooks run. It owns no mutable evaluation sidecar:
+/// every fact is reconstructed from the final details and their Datadog metadata.
+internal final class DatadogTelemetryHook: Hook, @unchecked Sendable {
+    typealias HookValue = Bool
+
+    private let observe: @Sendable (FlagEvaluationObservation, FlagsEvaluationContext) -> Void
+
+    init(flagsClient: FlagsClientProtocol) {
+        observe = { [weak observer = flagsClient as? FlagsClientInternal] evaluation, context in
+            observer?.observeEvaluation(evaluation, context: context)
+        }
+    }
+
+    func supportsFlagValueType(flagValueType: FlagValueType) -> Bool { true }
+
+    func finally<Value>(ctx: HookContext<Value>, details: FlagEvaluationDetails<Value>, hints: [String: Any]) {
+        guard ctx.providerMetadata?.name == DatadogProviderMetadata.providerName else { return }
+        let context = (try? FlagsEvaluationContext(ctx.ctx))
+            ?? FlagsEvaluationContext(targetingKey: "", attributes: [:])
+        observe(FlagEvaluationObservation(details: details, flagKey: ctx.flagKey), context)
+    }
+}
+
+extension FlagEvaluationObservation {
+    internal init<Value>(details: FlagEvaluationDetails<Value>, flagKey: String) {
+        let metadata = details.flagMetadata
+        self.init(
+            flagKey: flagKey,
+            value: AnyValue(openFeatureValue: details.value),
+            variant: details.variant,
+            reason: details.reason ?? "UNKNOWN",
+            errorCode: details.errorCode?.rawValue,
+            allocationKey: metadata.string(DatadogProviderMetadata.allocationKey),
+            evaluatedAtMs: metadata.int64(DatadogProviderMetadata.evaluatedAtMs) ?? 0,
+            observeFullEvaluationData: metadata.bool(DatadogProviderMetadata.observeFullEvaluationData) ?? false,
+            evaluationTelemetryOptedOut: metadata.bool(DatadogProviderMetadata.evaluationTelemetryOptedOut) ?? false,
+            valueType: metadata.string(DatadogProviderMetadata.valueType),
+            doLog: metadata.bool(DatadogProviderMetadata.doLog) ?? false,
+            serialID: metadata.int64(DatadogProviderMetadata.serialID).flatMap(Int.init(exactly:)),
+            exposureCacheHit: metadata.bool(DatadogProviderMetadata.exposureCacheHit),
+            publicHookFeatures: metadata.features(prefix: DatadogProviderMetadata.publicHookFeaturePrefix),
+            exposureFeatures: metadata.features(prefix: DatadogProviderMetadata.exposureFeaturePrefix),
+            evaluationFeatures: metadata.features(prefix: DatadogProviderMetadata.evaluationFeaturePrefix),
+            extendedEvaluationDetails: metadata.string(DatadogProviderMetadata.extendedEvaluationDetails)
+        )
+    }
+}
+
+extension Dictionary where Key == String, Value == FlagMetadataValue {
+    fileprivate func string(_ key: String) -> String? {
+        guard case .string(let value) = self[key] else { return nil }
+        return value
+    }
+
+    fileprivate func bool(_ key: String) -> Bool? {
+        guard case .boolean(let value) = self[key] else { return nil }
+        return value
+    }
+
+    fileprivate func int64(_ key: String) -> Int64? {
+        guard case .integer(let value) = self[key] else { return nil }
+        return value
+    }
+
+    fileprivate func features(prefix: String) -> [String: AnyValue] {
+        var result: [String: AnyValue] = [:]
+        for (key, value) in self where key.hasPrefix(prefix) {
+            guard let value = AnyValue(flagMetadata: value) else { continue }
+            result[String(key.dropFirst(prefix.count))] = value
+        }
+        return result
+    }
+}
+
+extension AnyValue {
+    fileprivate init?<Value>(openFeatureValue: Value) {
+        switch openFeatureValue {
+        case let value as Bool: self = .bool(value)
+        case let value as String: self = .string(value)
+        case let value as Int64:
+            guard let value = Int(exactly: value) else { return nil }
+            self = .int(value)
+        case let value as Double: self = .double(value)
+        case let value as OpenFeature.Value:
+            guard let converted = try? AnyValue(value) else { return nil }
+            self = converted
+        default: return nil
+        }
+    }
+
+    fileprivate init?(flagMetadata: FlagMetadataValue) {
+        switch flagMetadata {
+        case .boolean(let value): self = .bool(value)
+        case .integer(let value):
+            guard let value = Int(exactly: value) else { return nil }
+            self = .int(value)
+        case .double(let value): self = .double(value)
+        case .string(let value): self = .string(value)
+        }
+    }
+}
