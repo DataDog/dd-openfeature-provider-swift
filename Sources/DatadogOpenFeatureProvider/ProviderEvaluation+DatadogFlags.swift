@@ -177,6 +177,9 @@ extension FlagDetails {
 extension FlagDetailsWithExposure {
     var providerMetadata: [String: FlagMetadataValue] {
         var metadata = details.providerMetadata(extendedEvaluationDetails: extendedEvaluationDetails)
+        for (key, value) in exposure.features {
+            metadata[DatadogProviderMetadata.publicHookFeaturePrefix + key] = FlagMetadataValue(splitFeature: value)
+        }
         guard let telemetry else {
             return metadata
         }
