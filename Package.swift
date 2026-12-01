@@ -20,9 +20,8 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/open-feature/swift-sdk.git", "0.3.1"..<"0.4.0"),
-        // Temporary: DataDog/dd-sdk-ios#3468, until the dd-sdk-ios release that contains the provider telemetry SPI.
-        // Then this becomes the release floor.
-        .package(url: "https://github.com/DataDog/dd-sdk-ios.git", revision: "2c1b2f3f6db2a653e5459498be6bcd2d89fd0ebc"),
+        // Temporary stack pin to DataDog/dd-sdk-ios#3525. Replace it with the release floor after that work ships.
+        .package(url: "https://github.com/DataDog/dd-sdk-ios.git", revision: "a801a287514de58ef2973dfab9b24daa1a7157fd"),
     ],
     targets: [
         .target(
