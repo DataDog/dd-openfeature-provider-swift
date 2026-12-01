@@ -23,7 +23,7 @@ let package = Package(
         // Temporary stack pin to DataDog/dd-sdk-ios#3525. Replace it with the release floor after that work ships.
         .package(
             url: "https://github.com/DataDog/dd-sdk-ios.git",
-            revision: "948a32b1475b30733df737091708b2ddfb7156f6"
+            revision: "b680e3d63d4bed20d86b7bd85e8b67637b48a2bb"
         )
     ],
     targets: [

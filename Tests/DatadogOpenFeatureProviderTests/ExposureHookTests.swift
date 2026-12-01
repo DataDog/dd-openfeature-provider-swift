@@ -184,7 +184,7 @@ struct ExposureHookEndToEndTests {
         native.allocationKeys["root"] = "root-allocation"
         native.queue("root", .exposure(cacheHit: false))
         native.extendedEvaluationDetails["root"] =
-            #"{"version":1,"evaluatedAtMs":1,"observeFullEvaluationData":false,"parentEvaluations":["#
+            #"{"version":1,"parentEvaluations":["#
             + #"{"flagKey":"selected","variant":"on","reason":"TARGETING_MATCH","allocationKey":"a","#
             + #""doLog":true,"isPresentInAssignment":true,"exposureCacheHit":false},"#
             + #"{"flagKey":"rejected","variant":"off","reason":"DEFAULT","allocationKey":"b","#
@@ -214,9 +214,9 @@ struct ExposureHookEndToEndTests {
         let envelopes: [String?] = [
             nil,
             "not-json",
-            #"{"version":99,"evaluatedAtMs":1,"observeFullEvaluationData":false,"parentEvaluations":["#
+            #"{"version":99,"parentEvaluations":["#
                 + #"{"flagKey":"partial","reason":"DEFAULT","doLog":false,"isPresentInAssignment":false}]}"#,
-            #"{"version":1,"evaluatedAtMs":1,"observeFullEvaluationData":false,"parentEvaluations":["#
+            #"{"version":1,"parentEvaluations":["#
                 + #"\#(oversizedParents)]}"#
         ]
 

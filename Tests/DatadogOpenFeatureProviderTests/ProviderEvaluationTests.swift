@@ -222,7 +222,7 @@ internal struct ProviderEvaluationMetadataTests {
         )
         flagDetails.flagMetadata["__dd_feature.holdout.key"] = .string("holdout-a")
         let extendedEvaluationDetails =
-            #"{"version":1,"evaluatedAtMs":1,"observeFullEvaluationData":false,"parentEvaluations":["#
+            #"{"version":1,"parentEvaluations":["#
             + #"{"flagKey":"parent","reason":"STATIC","doLog":false,"isPresentInAssignment":true}]}"#
 
         let evaluation = ProviderEvaluation(flagDetails, extendedEvaluationDetails: extendedEvaluationDetails)

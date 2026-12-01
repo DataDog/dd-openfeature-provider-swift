@@ -173,7 +173,7 @@ internal struct ProviderMetadataTests {
         mockFlagsClient.allocationKeys["test-flag"] = "allocation"
         mockFlagsClient.queue("test-flag", .exposure(cacheHit: true))
         let envelope =
-            #"{"version":1,"evaluatedAtMs":1,"observeFullEvaluationData":false,"parentEvaluations":["#
+            #"{"version":1,"parentEvaluations":["#
             + #"{"flagKey":"parent","reason":"STATIC","doLog":false,"isPresentInAssignment":true}]}"#
         mockFlagsClient.extendedEvaluationDetails["test-flag"] = envelope
         let provider = DatadogProvider(flagsClient: mockFlagsClient)
