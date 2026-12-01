@@ -18,6 +18,7 @@ internal final class ExposureFlagsClientMock: DatadogFlagsClientMock, FlagsClien
     private var queued: [String: [FlagExposureDecision]] = [:]
     var allocationKeys: [String: String] = [:]
     var metadata: [String: [String: AnyValue]] = [:]
+    var extendedEvaluationDetails: [String: String] = [:]
 
     func queue(_ key: String, _ decisions: FlagExposureDecision...) {
         lock.lock()
@@ -32,7 +33,11 @@ internal final class ExposureFlagsClientMock: DatadogFlagsClientMock, FlagsClien
         lock.lock()
         let decision = queued[key]?.isEmpty == false ? queued[key]!.removeFirst() : .none
         lock.unlock()
-        return FlagDetailsWithExposure(details: details, exposure: decision)
+        return FlagDetailsWithExposure(
+            details: details,
+            exposure: decision,
+            extendedEvaluationDetails: extendedEvaluationDetails[key]
+        )
     }
 }
 

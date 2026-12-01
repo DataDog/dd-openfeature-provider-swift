@@ -211,17 +211,23 @@ internal struct ComplexValueEvaluationTests {
 internal struct ProviderEvaluationMetadataTests {
     @Test("allocationKey threaded into flagMetadata")
     func metadataThreadedIntoFlagMetadata() async throws {
-        let flagDetails = FlagDetails<Bool>(
+        var flagDetails = FlagDetails<Bool>(
             key: "test-flag",
             value: true,
             variant: "on",
             reason: "targeting_match",
             allocationKey: "alloc-abc"
         )
+        flagDetails.flagMetadata["__dd_feature.holdout.key"] = .string("holdout-a")
+        let extendedEvaluationDetails =
+            #"{"version":1,"evaluatedAtMs":1,"observeFullEvaluationData":false,"parentEvaluations":["#
+            + #"{"flagKey":"parent","reason":"STATIC","doLog":false,"isPresentInAssignment":true}]}"#
 
-        let evaluation = ProviderEvaluation(flagDetails)
+        let evaluation = ProviderEvaluation(flagDetails, extendedEvaluationDetails: extendedEvaluationDetails)
 
         #expect(evaluation.flagMetadata["allocationKey"] == FlagMetadataValue.string("alloc-abc"))
+        #expect(evaluation.flagMetadata["__dd_feature.holdout.key"] == .string("holdout-a"))
+        #expect(evaluation.flagMetadata["__dd_extended_evaluation_details"] == .string(extendedEvaluationDetails))
     }
 
     @Test("Empty metadata produces empty flagMetadata")

@@ -133,6 +133,32 @@ internal struct ProviderMetadataTests {
         #expect(result.reason == "targeting_match")
         #expect(result.flagMetadata.isEmpty)
     }
+
+    @Test("Extended details are projected while exposure sidecar remains available")
+    func extendedDetailsAndExposureSidecar() async throws {
+        ExposureDecisionStore.removeAll()
+        defer { ExposureDecisionStore.removeAll() }
+        let mockFlagsClient = ExposureFlagsClientMock()
+        mockFlagsClient.setupFlag(key: "test-flag", value: .bool(true), variant: "on", reason: "TARGETING_MATCH")
+        mockFlagsClient.allocationKeys["test-flag"] = "allocation"
+        mockFlagsClient.queue("test-flag", .exposure(cacheHit: true))
+        let envelope =
+            #"{"version":1,"evaluatedAtMs":1,"observeFullEvaluationData":false,"parentEvaluations":["#
+            + #"{"flagKey":"parent","reason":"STATIC","doLog":false,"isPresentInAssignment":true}]}"#
+        mockFlagsClient.extendedEvaluationDetails["test-flag"] = envelope
+        let provider = DatadogProvider(flagsClient: mockFlagsClient)
+
+        let result = try provider.getBooleanEvaluation(key: "test-flag", defaultValue: false, context: nil)
+
+        #expect(result.flagMetadata["__dd_extended_evaluation_details"] == .string(envelope))
+        #expect(result.flagMetadata["allocationKey"] == .string("allocation"))
+        #expect(ExposureDecisionStore.find(
+            flagKey: "test-flag",
+            variant: "on",
+            allocationKey: "allocation",
+            targetingKey: "user-1"
+        )?.decision.isCacheHit == true)
+    }
 }
 
 @Suite("DatadogProvider Context Management")

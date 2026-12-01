@@ -74,30 +74,43 @@ public class DatadogProvider: FeatureProvider {
     }
 
     public func getBooleanEvaluation(key: String, defaultValue: Bool, context: EvaluationContext?) throws -> ProviderEvaluation<Bool> {
-        ProviderEvaluation(evaluate(key: key, defaultValue: defaultValue))
+        let result = evaluate(key: key, defaultValue: defaultValue)
+        return ProviderEvaluation(result.details, extendedEvaluationDetails: result.extendedEvaluationDetails)
     }
 
     public func getStringEvaluation(key: String, defaultValue: String, context: EvaluationContext?) throws -> ProviderEvaluation<String> {
-        ProviderEvaluation(evaluate(key: key, defaultValue: defaultValue))
+        let result = evaluate(key: key, defaultValue: defaultValue)
+        return ProviderEvaluation(result.details, extendedEvaluationDetails: result.extendedEvaluationDetails)
     }
 
     public func getIntegerEvaluation(key: String, defaultValue: Int64, context: EvaluationContext?) throws -> ProviderEvaluation<Int64> {
-        ProviderEvaluation(evaluate(key: key, defaultValue: Int(defaultValue)))
+        let result = evaluate(key: key, defaultValue: Int(defaultValue))
+        return ProviderEvaluation(result.details, extendedEvaluationDetails: result.extendedEvaluationDetails)
     }
 
     public func getDoubleEvaluation(key: String, defaultValue: Double, context: EvaluationContext?) throws -> ProviderEvaluation<Double> {
-        ProviderEvaluation(evaluate(key: key, defaultValue: defaultValue))
+        let result = evaluate(key: key, defaultValue: defaultValue)
+        return ProviderEvaluation(result.details, extendedEvaluationDetails: result.extendedEvaluationDetails)
     }
 
     public func getObjectEvaluation(key: String, defaultValue: Value, context: EvaluationContext?) throws -> ProviderEvaluation<Value> {
         let defaultAnyValue = try AnyValue(defaultValue)
-        return ProviderEvaluation(evaluate(key: key, defaultValue: defaultAnyValue))
+        let result = evaluate(key: key, defaultValue: defaultAnyValue)
+        return ProviderEvaluation(result.details, extendedEvaluationDetails: result.extendedEvaluationDetails)
     }
 
     /// Evaluates through the native client and records the exposure decision for ``ExposureHook``.
-    private func evaluate<T>(key: String, defaultValue: T) -> FlagDetails<T> where T: Equatable, T: FlagValue {
+    private func evaluate<T>(key: String, defaultValue: T) -> FlagDetailsWithExposure<T> where T: Equatable, T: FlagValue {
         guard let result = (flagsClient as? FlagsClientInternal)?.getDetailsWithExposure(key: key, defaultValue: defaultValue) else {
-            return flagsClient.getDetails(key: key, defaultValue: defaultValue)
+            return FlagDetailsWithExposure(
+                details: flagsClient.getDetails(key: key, defaultValue: defaultValue),
+                exposure: FlagExposureDecision(
+                    isExposure: false,
+                    isCacheHit: false,
+                    targetingKey: nil,
+                    features: [:]
+                )
+            )
         }
         ExposureDecisionStore.record(.init(
             flagKey: key,
@@ -106,7 +119,7 @@ public class DatadogProvider: FeatureProvider {
             targetingKey: result.exposure.targetingKey,
             decision: result.exposure
         ))
-        return result.details
+        return result
     }
 }
 
