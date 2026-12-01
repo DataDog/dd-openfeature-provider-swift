@@ -76,35 +76,61 @@ public class DatadogProvider: FeatureProvider {
         }
     }
 
-    public func getBooleanEvaluation(key: String, defaultValue: Bool, context: EvaluationContext?) throws -> ProviderEvaluation<Bool> {
+    public func getBooleanEvaluation(
+        key: String,
+        defaultValue: Bool,
+        context: EvaluationContext?
+    ) throws -> ProviderEvaluation<Bool> {
         let result = evaluate(key: key, defaultValue: defaultValue)
         return ProviderEvaluation(result)
     }
 
-    public func getStringEvaluation(key: String, defaultValue: String, context: EvaluationContext?) throws -> ProviderEvaluation<String> {
+    public func getStringEvaluation(
+        key: String,
+        defaultValue: String,
+        context: EvaluationContext?
+    ) throws -> ProviderEvaluation<String> {
         let result = evaluate(key: key, defaultValue: defaultValue)
         return ProviderEvaluation(result)
     }
 
-    public func getIntegerEvaluation(key: String, defaultValue: Int64, context: EvaluationContext?) throws -> ProviderEvaluation<Int64> {
+    public func getIntegerEvaluation(
+        key: String,
+        defaultValue: Int64,
+        context: EvaluationContext?
+    ) throws -> ProviderEvaluation<Int64> {
         let result = evaluate(key: key, defaultValue: Int(defaultValue))
         return ProviderEvaluation(result)
     }
 
-    public func getDoubleEvaluation(key: String, defaultValue: Double, context: EvaluationContext?) throws -> ProviderEvaluation<Double> {
+    public func getDoubleEvaluation(
+        key: String,
+        defaultValue: Double,
+        context: EvaluationContext?
+    ) throws -> ProviderEvaluation<Double> {
         let result = evaluate(key: key, defaultValue: defaultValue)
         return ProviderEvaluation(result)
     }
 
-    public func getObjectEvaluation(key: String, defaultValue: Value, context: EvaluationContext?) throws -> ProviderEvaluation<Value> {
+    public func getObjectEvaluation(
+        key: String,
+        defaultValue: Value,
+        context: EvaluationContext?
+    ) throws -> ProviderEvaluation<Value> {
         let defaultAnyValue = try AnyValue(defaultValue)
         let result = evaluate(key: key, defaultValue: defaultAnyValue)
         return ProviderEvaluation(result)
     }
 
     /// Resolves through the native SPI without observation. The provider-owned final hook observes exactly once.
-    private func evaluate<T>(key: String, defaultValue: T) -> FlagDetailsWithExposure<T> where T: Equatable, T: FlagValue {
-        guard let result = (flagsClient as? FlagsClientInternal)?.resolveDetails(key: key, defaultValue: defaultValue) else {
+    private func evaluate<T>(
+        key: String,
+        defaultValue: T
+    ) -> FlagDetailsWithExposure<T> where T: Equatable, T: FlagValue {
+        guard let result = (flagsClient as? FlagsClientInternal)?.resolveDetails(
+            key: key,
+            defaultValue: defaultValue
+        ) else {
             return FlagDetailsWithExposure(
                 details: flagsClient.getDetails(key: key, defaultValue: defaultValue),
                 exposure: FlagExposureDecision(

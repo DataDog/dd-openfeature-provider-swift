@@ -24,7 +24,9 @@ internal final class DatadogTelemetryHook: Hook, @unchecked Sendable {
     func supportsFlagValueType(flagValueType: FlagValueType) -> Bool { true }
 
     func finally<Value>(ctx: HookContext<Value>, details: FlagEvaluationDetails<Value>, hints: [String: Any]) {
-        guard ctx.providerMetadata?.name == DatadogProviderMetadata.providerName else { return }
+        guard ctx.providerMetadata?.name == DatadogProviderMetadata.providerName else {
+            return
+        }
         let context = (try? FlagsEvaluationContext(ctx.ctx))
             ?? FlagsEvaluationContext(targetingKey: "", attributes: [:])
         observe(FlagEvaluationObservation(details: details, flagKey: ctx.flagKey), context)
@@ -58,17 +60,23 @@ extension FlagEvaluationObservation {
 
 extension Dictionary where Key == String, Value == FlagMetadataValue {
     fileprivate func string(_ key: String) -> String? {
-        guard case .string(let value) = self[key] else { return nil }
+        guard case .string(let value) = self[key] else {
+            return nil
+        }
         return value
     }
 
     fileprivate func bool(_ key: String) -> Bool? {
-        guard case .boolean(let value) = self[key] else { return nil }
+        guard case .boolean(let value) = self[key] else {
+            return nil
+        }
         return value
     }
 
     fileprivate func int64(_ key: String) -> Int64? {
-        guard case .integer(let value) = self[key] else { return nil }
+        guard case .integer(let value) = self[key] else {
+            return nil
+        }
         return value
     }
 
@@ -88,11 +96,15 @@ extension AnyValue {
         case let value as Bool: self = .bool(value)
         case let value as String: self = .string(value)
         case let value as Int64:
-            guard let value = Int(exactly: value) else { return nil }
+            guard let value = Int(exactly: value) else {
+                return nil
+            }
             self = .int(value)
         case let value as Double: self = .double(value)
         case let value as OpenFeature.Value:
-            guard let converted = try? AnyValue(value) else { return nil }
+            guard let converted = try? AnyValue(value) else {
+                return nil
+            }
             self = converted
         default: return nil
         }
@@ -102,7 +114,9 @@ extension AnyValue {
         switch flagMetadata {
         case .boolean(let value): self = .bool(value)
         case .integer(let value):
-            guard let value = Int(exactly: value) else { return nil }
+            guard let value = Int(exactly: value) else {
+                return nil
+            }
             self = .int(value)
         case .double(let value): self = .double(value)
         case .string(let value): self = .string(value)

@@ -10,25 +10,28 @@ let package = Package(
         .macOS("12.6"),
         .watchOS(.v9),
         .tvOS(.v15),
-        .visionOS(.v1),
+        .visionOS(.v1)
     ],
     products: [
         .library(
             name: "DatadogOpenFeatureProvider",
             targets: ["DatadogOpenFeatureProvider"]
-        ),
+        )
     ],
     dependencies: [
         .package(url: "https://github.com/open-feature/swift-sdk.git", "0.3.1"..<"0.4.0"),
         // Temporary stack pin to DataDog/dd-sdk-ios#3525. Replace it with the release floor after that work ships.
-        .package(url: "https://github.com/DataDog/dd-sdk-ios.git", revision: "948a32b1475b30733df737091708b2ddfb7156f6"),
+        .package(
+            url: "https://github.com/DataDog/dd-sdk-ios.git",
+            revision: "948a32b1475b30733df737091708b2ddfb7156f6"
+        )
     ],
     targets: [
         .target(
             name: "DatadogOpenFeatureProvider",
             dependencies: [
                 .product(name: "DatadogFlags", package: "dd-sdk-ios"),
-                .product(name: "OpenFeature", package: "swift-sdk"),
+                .product(name: "OpenFeature", package: "swift-sdk")
             ]
         ),
         .testTarget(
@@ -36,8 +39,8 @@ let package = Package(
             dependencies: [
                 "DatadogOpenFeatureProvider",
                 .product(name: "DatadogFlags", package: "dd-sdk-ios"),
-                .product(name: "OpenFeature", package: "swift-sdk"),
+                .product(name: "OpenFeature", package: "swift-sdk")
             ]
-        ),
+        )
     ]
 )

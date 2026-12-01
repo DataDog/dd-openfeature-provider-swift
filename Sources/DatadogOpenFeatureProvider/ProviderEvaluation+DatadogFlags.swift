@@ -176,7 +176,9 @@ extension FlagDetails {
 extension FlagDetailsWithExposure {
     var providerMetadata: [String: FlagMetadataValue] {
         var metadata = details.providerMetadata(extendedEvaluationDetails: extendedEvaluationDetails)
-        guard let telemetry else { return metadata }
+        guard let telemetry else {
+            return metadata
+        }
         metadata[DatadogProviderMetadata.evaluatedAtMs] = .integer(telemetry.evaluatedAtMs)
         metadata[DatadogProviderMetadata.observeFullEvaluationData] = .boolean(telemetry.observeFullEvaluationData)
         metadata[DatadogProviderMetadata.evaluationTelemetryOptedOut] = .boolean(telemetry.evaluationTelemetryOptedOut)

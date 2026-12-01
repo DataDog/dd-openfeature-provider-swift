@@ -42,7 +42,10 @@ public final class ExposureHook: Hook, @unchecked Sendable {
         self.init(callback, logger: { DD.logger })
     }
 
-    internal init(_ callback: @escaping @Sendable (ExposureEvaluation) throws -> Void, logger: @escaping @Sendable () -> CoreLogger) {
+    internal init(
+        _ callback: @escaping @Sendable (ExposureEvaluation) throws -> Void,
+        logger: @escaping @Sendable () -> CoreLogger
+    ) {
         self.callback = callback
         self.logger = logger
     }
@@ -51,7 +54,11 @@ public final class ExposureHook: Hook, @unchecked Sendable {
         true
     }
 
-    public func finally<HookValue>(ctx: HookContext<HookValue>, details: FlagEvaluationDetails<HookValue>, hints: [String: Any]) {
+    public func finally<HookValue>(
+        ctx: HookContext<HookValue>,
+        details: FlagEvaluationDetails<HookValue>,
+        hints: [String: Any]
+    ) {
         guard ctx.providerMetadata?.name == DatadogProviderMetadata.providerName else {
             warnOnceAboutProvider(ctx.providerMetadata?.name)
             return
@@ -60,7 +67,9 @@ public final class ExposureHook: Hook, @unchecked Sendable {
         let context = ctx.ctx.deepCopy()
         let targetingKey = context.getTargetingKey()
         let records = observation.rehydrated()
-        guard let root = records.last else { return }
+        guard let root = records.last else {
+            return
+        }
         let rootSucceeded = root.errorCode == nil && root.reason != "ERROR"
         for record in records {
             let succeeded = record.errorCode == nil && record.reason != "ERROR"
@@ -85,6 +94,7 @@ public final class ExposureHook: Hook, @unchecked Sendable {
         }
     }
 
+    // swiftlint:disable:next function_parameter_count
     internal func handle(
         flagKey: String,
         variant: String?,
@@ -100,9 +110,17 @@ public final class ExposureHook: Hook, @unchecked Sendable {
         let allocationKey = flagMetadata[DatadogProviderMetadata.allocationKey]?.asString()
         let targetingKey = context.map { $0.getTargetingKey() }
         let doLog: Bool
-        if case .boolean(let value) = flagMetadata[DatadogProviderMetadata.doLog] { doLog = value } else { doLog = false }
+        if case .boolean(let value) = flagMetadata[DatadogProviderMetadata.doLog] {
+            doLog = value
+        } else {
+            doLog = false
+        }
         let cacheHit: Bool
-        if case .boolean(let value) = flagMetadata[DatadogProviderMetadata.exposureCacheHit] { cacheHit = value } else { cacheHit = false }
+        if case .boolean(let value) = flagMetadata[DatadogProviderMetadata.exposureCacheHit] {
+            cacheHit = value
+        } else {
+            cacheHit = false
+        }
         let isExposure = errorCode == nil && doLog && allocationKey?.isEmpty == false && variant?.isEmpty == false
         let evaluation = ExposureEvaluation(
             flagKey: flagKey,
@@ -112,8 +130,11 @@ public final class ExposureHook: Hook, @unchecked Sendable {
             evaluationContext: context?.deepCopy(),
             errorCode: errorCode,
             features: flagMetadata.reduce(into: [:]) { result, entry in
-                guard entry.key.hasPrefix(DatadogProviderMetadata.publicHookFeaturePrefix) else { return }
-                result[String(entry.key.dropFirst(DatadogProviderMetadata.publicHookFeaturePrefix.count))] = entry.value
+                guard entry.key.hasPrefix(DatadogProviderMetadata.publicHookFeaturePrefix) else {
+                    return
+                }
+                let key = String(entry.key.dropFirst(DatadogProviderMetadata.publicHookFeaturePrefix.count))
+                result[key] = entry.value
             },
             isExposure: isExposure,
             isCacheHit: isExposure && cacheHit
@@ -143,7 +164,10 @@ public final class ExposureHook: Hook, @unchecked Sendable {
         hasWarnedAboutProvider = true
         lock.unlock()
         if isFirstWarning {
-            logger().warn("`ExposureHook` received an evaluation from provider '\(providerName ?? "unknown")'. It reports evaluations of `DatadogProvider` only.")
+            logger().warn(
+                "`ExposureHook` received an evaluation from provider '\(providerName ?? "unknown")'. "
+                    + "It reports evaluations of `DatadogProvider` only."
+            )
         }
     }
 }
