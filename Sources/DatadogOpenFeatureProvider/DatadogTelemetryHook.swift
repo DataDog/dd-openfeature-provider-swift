@@ -27,7 +27,7 @@ internal final class DatadogTelemetryHook: Hook, @unchecked Sendable {
         guard ctx.providerMetadata?.name == DatadogProviderMetadata.providerName else {
             return
         }
-        let context = (try? FlagsEvaluationContext(ctx.ctx))
+        let context = ctx.ctx.flatMap { try? FlagsEvaluationContext($0) }
             ?? FlagsEvaluationContext(targetingKey: "", attributes: [:])
         observe(FlagEvaluationObservation(details: details, flagKey: ctx.flagKey), context)
     }

@@ -64,8 +64,8 @@ public final class ExposureHook: Hook, @unchecked Sendable {
             return
         }
         let observation = FlagEvaluationObservation(details: details, flagKey: ctx.flagKey)
-        let context = ctx.ctx.deepCopy()
-        let targetingKey = context.getTargetingKey()
+        let context = ctx.ctx?.deepCopy()
+        let targetingKey = context?.getTargetingKey()
         let records = observation.rehydrated()
         guard let root = records.last else {
             return
