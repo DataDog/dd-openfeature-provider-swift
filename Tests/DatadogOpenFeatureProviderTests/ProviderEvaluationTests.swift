@@ -270,6 +270,33 @@ internal struct ProviderEvaluationEdgeCaseTests {
         }
     }
 
+    @Test("Native general and invalid-context errors map to OpenFeature error details")
+    func providerEvaluationMapsNativeErrors() {
+        let cases: [(FlagEvaluationError, ErrorCode)] = [(.general, .general), (.invalidContext, .invalidContext)]
+        for (error, expectedCode) in cases {
+            let boolean = ProviderEvaluation(FlagDetails<Bool>(key: "flag", value: false, error: error))
+            let string = ProviderEvaluation(FlagDetails<String>(key: "flag", value: "default", error: error))
+            let integer = ProviderEvaluation<Int64>(FlagDetails<Int>(key: "flag", value: 0, error: error))
+            let double = ProviderEvaluation(FlagDetails<Double>(key: "flag", value: 0, error: error))
+            let object = ProviderEvaluation<Value>(FlagDetails<AnyValue>(key: "flag", value: .null, error: error))
+
+            #expect(boolean.value == false)
+            #expect(string.value == "default")
+            #expect(integer.value == 0)
+            #expect(double.value == 0)
+            #expect(object.value == .null)
+            for code in [boolean.errorCode, string.errorCode, integer.errorCode, double.errorCode, object.errorCode] {
+                #expect(code == expectedCode)
+            }
+            for reason in [boolean.reason, string.reason, integer.reason, double.reason, object.reason] {
+                #expect(reason == Reason.error.rawValue)
+            }
+            for message in [boolean.errorMessage, string.errorMessage, integer.errorMessage, double.errorMessage, object.errorMessage] {
+                #expect(message != nil)
+            }
+        }
+    }
+
     @Test("Evaluation with nil variant and reason")
     func providerEvaluationWithNilVariantAndReason() async throws {
         let flagDetails = FlagDetails<Bool>(

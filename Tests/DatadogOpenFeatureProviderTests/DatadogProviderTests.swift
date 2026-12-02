@@ -208,6 +208,35 @@ internal struct ContextManagementTests {
         }
     }
 
+    @Test("onContextSet accepts a same-subject stale fallback after an authorization rejection")
+    func onContextSetDoesNotThrowForAuthorizationFallback() async throws {
+        let mockFlagsClient = DatadogFlagsClientMock()
+        mockFlagsClient.setEvaluationContextResult = .failure(.assignmentAuthorizationFailed)
+        mockFlagsClient.mockStateManager.simulateStateChange(.stale)
+        let provider = DatadogProvider(flagsClient: mockFlagsClient)
+
+        try await provider.onContextSet(oldContext: nil, newContext: MutableContext(targetingKey: "user123"))
+    }
+
+    @Test("onContextSet throws an authorization rejection without an eligible fallback")
+    func onContextSetThrowsAuthorizationRejection() async throws {
+        let mockFlagsClient = DatadogFlagsClientMock()
+        mockFlagsClient.setEvaluationContextResult = .failure(.assignmentAuthorizationFailed)
+        mockFlagsClient.mockStateManager.simulateStateChange(.error)
+        let provider = DatadogProvider(flagsClient: mockFlagsClient)
+
+        var thrownError: Error?
+        do {
+            try await provider.onContextSet(oldContext: nil, newContext: MutableContext(targetingKey: "user123"))
+        } catch {
+            thrownError = error
+        }
+        guard let flagsError = thrownError as? FlagsError, case .assignmentAuthorizationFailed = flagsError else {
+            Issue.record("Expected an authorization rejection, got \(String(describing: thrownError))")
+            return
+        }
+    }
+
     @Test("onContextSet does not throw when state is stale")
     func onContextSetDoesNotThrowWhenStale() async throws {
         // Given

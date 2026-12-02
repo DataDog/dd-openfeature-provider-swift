@@ -92,19 +92,17 @@ private extension FlagDetails {
         guard let error else {
             return nil
         }
-        // Preserve this provider's existing evaluation details for errors from older SDKs.
-        if case .providerNotReady = error {
+        switch error {
+        case .providerNotReady, .flagNotFound, .typeMismatch:
+            // Preserve this provider's existing evaluation details for these errors.
             return nil
+        case .invalidContext:
+            return .invalidContextError
+        case .general:
+            return .generalError(message: "Flag assignments are unavailable for the current subject.")
+        @unknown default:
+            // Later native SDKs in the supported range can add cases.
+            return .generalError(message: "Flag evaluation failed.")
         }
-        if case .flagNotFound = error {
-            return nil
-        }
-        if case .typeMismatch = error {
-            return nil
-        }
-        // Newer native SDKs can add errors, including subject-authorization failures.
-        // Keep compatibility with the supported SDK range by classifying them as GENERAL
-        // without referencing cases absent from the minimum supported SDK.
-        return .generalError(message: "Flag evaluation failed.")
     }
 }

@@ -52,7 +52,8 @@ public class DatadogProvider: FeatureProvider {
                     // Reading `state.currentState` here relies on a load-bearing ordering
                     // guarantee: upstream `FlagsRepository.setEvaluationContext` updates the
                     // state (to `.stale` or `.error`) *before* invoking this failure
-                    // completion. Verified against dd-sdk-ios 3.11.0. A refactor on either side
+                    // completion. Verified against dd-sdk-ios 3.11.0 and, for subject-authorization
+                    // rejections, 3.23.0. A refactor on either side
                     // that reorders the state update relative to the callback would silently
                     // break this check.
                     //
