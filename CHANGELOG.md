@@ -1,5 +1,7 @@
 # Unreleased
 
+- [FEATURE] Add `DatadogCoreProvider`, which evaluates a `FlagsConfiguration` that the app fetches or saves, like the browser SDK's provider of the same name. It needs a dd-sdk-ios release with its internal API.
+
 # 0.3.0 / 2026-10-08
 
 - [CHANGED] Require Datadog SDK `>= 3.17.0, < 4.0.0` in Swift Package Manager and CocoaPods.
