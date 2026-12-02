@@ -20,7 +20,9 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/open-feature/swift-sdk.git", "0.3.1"..<"0.4.0"),
-        .package(url: "https://github.com/DataDog/dd-sdk-ios.git", from: "3.17.0"),
+        // Temporary: the dd-sdk-ios branch with the internal API of `DatadogCoreProvider`, for dogfooding.
+        // A dd-sdk-ios release must replace it before this merges.
+        .package(url: "https://github.com/DataDog/dd-sdk-ios.git", branch: "david.ioinovitch/FFL-3700/core-provider-spi"),
     ],
     targets: [
         .target(
@@ -34,6 +36,7 @@ let package = Package(
             name: "DatadogOpenFeatureProviderTests",
             dependencies: [
                 "DatadogOpenFeatureProvider",
+                .product(name: "DatadogCore", package: "dd-sdk-ios"),
                 .product(name: "DatadogFlags", package: "dd-sdk-ios"),
                 .product(name: "OpenFeature", package: "swift-sdk"),
             ]
