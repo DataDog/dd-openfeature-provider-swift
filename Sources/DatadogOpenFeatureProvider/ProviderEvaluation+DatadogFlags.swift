@@ -188,7 +188,14 @@ extension FlagDetailsWithExposure {
         metadata[DatadogProviderMetadata.evaluationTelemetryOptedOut] = .boolean(telemetry.evaluationTelemetryOptedOut)
         metadata[DatadogProviderMetadata.doLog] = .boolean(telemetry.doLog)
         metadata[DatadogProviderMetadata.valueType] = telemetry.valueType.map(FlagMetadataValue.string)
-        metadata[DatadogProviderMetadata.serialID] = telemetry.serialID.map { .integer(Int64($0)) }
+        metadata[DatadogProviderMetadata.serialID] = telemetry.serialID.flatMap { value in
+            guard value.isFinite else { return nil }
+            if value.rounded() == value, let integer = Int64(exactly: value) {
+                return .integer(integer)
+            }
+            return .double(value)
+        }
+        metadata[DatadogProviderMetadata.targetingRuleKey] = telemetry.targetingRuleKey.map(FlagMetadataValue.string)
         metadata[DatadogProviderMetadata.exposureCacheHit] = exposure.isExposure ? .boolean(exposure.isCacheHit) : nil
         for (key, value) in telemetry.exposureFeatures {
             metadata[DatadogProviderMetadata.exposureFeaturePrefix + key] = FlagMetadataValue(splitFeature: value)

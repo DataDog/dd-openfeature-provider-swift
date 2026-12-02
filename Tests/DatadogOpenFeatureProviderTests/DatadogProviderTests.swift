@@ -173,6 +173,8 @@ internal struct ProviderMetadataTests {
         mockFlagsClient.setupFlag(key: "test-flag", value: .bool(true), variant: "on", reason: "TARGETING_MATCH")
         mockFlagsClient.allocationKeys["test-flag"] = "allocation"
         mockFlagsClient.queue("test-flag", .exposure(cacheHit: true))
+        mockFlagsClient.serialID = 7.5
+        mockFlagsClient.targetingRuleKey = "rule-1"
         let envelope =
             #"{"version":1,"parentEvaluations":["#
             + #"{"flagKey":"parent","reason":"STATIC","doLog":false,"isPresentInAssignment":true}]}"#
@@ -185,6 +187,8 @@ internal struct ProviderMetadataTests {
         #expect(result.flagMetadata["allocationKey"] == .string("allocation"))
         #expect(result.flagMetadata[DatadogProviderMetadata.exposureCacheHit] == .boolean(true))
         #expect(result.flagMetadata[DatadogProviderMetadata.doLog] == .boolean(true))
+        #expect(result.flagMetadata[DatadogProviderMetadata.serialID] == .double(7.5))
+        #expect(result.flagMetadata[DatadogProviderMetadata.targetingRuleKey] == .string("rule-1"))
     }
 }
 

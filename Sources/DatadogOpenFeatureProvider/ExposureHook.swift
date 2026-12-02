@@ -66,10 +66,9 @@ public final class ExposureHook: Hook, @unchecked Sendable {
         let observation = FlagEvaluationObservation(details: details, flagKey: ctx.flagKey)
         let context = ctx.ctx?.deepCopy()
         let targetingKey = context?.getTargetingKey()
-        let records = observation.rehydrated()
-        guard let root = records.last else {
-            return
-        }
+        let extended = observation.rehydrated()
+        let root = extended.root
+        let records = extended.parentEvaluations + [root]
         let rootSucceeded = root.errorCode == nil && root.reason != "ERROR"
         for record in records {
             let succeeded = record.errorCode == nil && record.reason != "ERROR"
@@ -82,7 +81,8 @@ public final class ExposureHook: Hook, @unchecked Sendable {
                 targetingKey: targetingKey,
                 evaluationContext: context,
                 errorCode: record.errorCode.flatMap(ErrorCode.init(canonicalName:)),
-                features: record.publicHookFeatures.compactMapValues(FlagMetadataValue.init(splitFeature:)),
+                features: (record.features?.publicHook ?? [:])
+                    .compactMapValues(FlagMetadataValue.init(splitFeature:)),
                 isExposure: isExposure,
                 isCacheHit: isExposure && record.exposureCacheHit == true
             )

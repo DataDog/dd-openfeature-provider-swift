@@ -19,6 +19,8 @@ internal final class ExposureFlagsClientMock: DatadogFlagsClientMock, FlagsClien
     var allocationKeys: [String: String] = [:]
     var metadata: [String: [String: AnyValue]] = [:]
     var extendedEvaluationDetails: [String: String] = [:]
+    var serialID: Double = 1
+    var targetingRuleKey: String?
     var observations: [(FlagEvaluationObservation, FlagsEvaluationContext)] = []
 
     func queue(_ key: String, _ decisions: FlagExposureDecision...) {
@@ -47,7 +49,8 @@ internal final class ExposureFlagsClientMock: DatadogFlagsClientMock, FlagsClien
                 evaluationTelemetryOptedOut: false,
                 valueType: "boolean",
                 doLog: decision.isExposure,
-                serialID: 1,
+                serialID: serialID,
+                targetingRuleKey: targetingRuleKey,
                 exposureFeatures: [:],
                 evaluationFeatures: [:]
             )

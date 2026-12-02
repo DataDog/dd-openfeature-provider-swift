@@ -154,6 +154,7 @@ internal struct DatadogProviderMetadata: ProviderMetadata {
     static let evaluationTelemetryOptedOut = "__dd_evaluation_telemetry_opted_out"
     static let doLog = "__dd_do_log"
     static let serialID = "__dd_split_serial_id"
+    static let targetingRuleKey = "__dd_targeting_rule_key"
     static let exposureCacheHit = "__dd_exposure_cache_hit"
     static let valueType = "variationType"
     static let publicHookFeaturePrefix = "__dd_feature."

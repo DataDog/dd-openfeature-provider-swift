@@ -36,6 +36,9 @@ internal final class DatadogTelemetryHook: Hook, @unchecked Sendable {
 extension FlagEvaluationObservation {
     internal init<Value>(details: FlagEvaluationDetails<Value>, flagKey: String) {
         let metadata = details.flagMetadata
+        let publicHookFeatures = metadata.features(prefix: DatadogProviderMetadata.publicHookFeaturePrefix)
+        let exposureFeatures = metadata.features(prefix: DatadogProviderMetadata.exposureFeaturePrefix)
+        let evaluationFeatures = metadata.features(prefix: DatadogProviderMetadata.evaluationFeaturePrefix)
         self.init(
             flagKey: flagKey,
             value: AnyValue(openFeatureValue: details.value),
@@ -48,12 +51,16 @@ extension FlagEvaluationObservation {
             evaluationTelemetryOptedOut: metadata.bool(DatadogProviderMetadata.evaluationTelemetryOptedOut) ?? false,
             valueType: metadata.string(DatadogProviderMetadata.valueType),
             doLog: metadata.bool(DatadogProviderMetadata.doLog) ?? false,
-            serialID: metadata.int64(DatadogProviderMetadata.serialID).flatMap(Int.init(exactly:)),
+            serialID: metadata.number(DatadogProviderMetadata.serialID),
             exposureCacheHit: metadata.bool(DatadogProviderMetadata.exposureCacheHit),
-            publicHookFeatures: metadata.features(prefix: DatadogProviderMetadata.publicHookFeaturePrefix),
-            exposureFeatures: metadata.features(prefix: DatadogProviderMetadata.exposureFeaturePrefix),
-            evaluationFeatures: metadata.features(prefix: DatadogProviderMetadata.evaluationFeaturePrefix),
-            extendedEvaluationDetails: metadata.string(DatadogProviderMetadata.extendedEvaluationDetails)
+            features: RoutedFeatures(
+                publicHook: publicHookFeatures.isEmpty ? nil : publicHookFeatures,
+                exposureEvent: exposureFeatures.isEmpty ? nil : exposureFeatures,
+                evaluationEvent: evaluationFeatures.isEmpty ? nil : evaluationFeatures
+            ),
+            extendedEvaluationDetails: metadata.string(DatadogProviderMetadata.extendedEvaluationDetails),
+            errorMessage: details.errorMessage,
+            targetingRuleKey: metadata.string(DatadogProviderMetadata.targetingRuleKey)
         )
     }
 }
@@ -109,6 +116,14 @@ extension Dictionary where Key == String, Value == FlagMetadataValue {
             return nil
         }
         return value
+    }
+
+    fileprivate func number(_ key: String) -> Double? {
+        switch self[key] {
+        case .integer(let value): return Double(value)
+        case .double(let value): return value
+        default: return nil
+        }
     }
 
     fileprivate func features(prefix: String) -> [String: AnyValue] {
