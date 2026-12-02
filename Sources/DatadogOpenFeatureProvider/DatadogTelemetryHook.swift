@@ -51,14 +51,16 @@ extension FlagEvaluationObservation {
             evaluationTelemetryOptedOut: metadata.bool(DatadogProviderMetadata.evaluationTelemetryOptedOut) ?? false,
             valueType: metadata.string(DatadogProviderMetadata.valueType),
             doLog: metadata.bool(DatadogProviderMetadata.doLog) ?? false,
-            serialID: nil,
+            serialID: metadata.number(DatadogProviderMetadata.serialID),
             exposureCacheHit: metadata.bool(DatadogProviderMetadata.exposureCacheHit),
             features: RoutedFeatures(
                 publicHook: publicHookFeatures.isEmpty ? nil : publicHookFeatures,
                 exposureEvent: exposureFeatures.isEmpty ? nil : exposureFeatures,
                 evaluationEvent: evaluationFeatures.isEmpty ? nil : evaluationFeatures
             ),
-            extendedEvaluationDetails: metadata.string(DatadogProviderMetadata.extendedEvaluationDetails)
+            extendedEvaluationDetails: metadata.string(DatadogProviderMetadata.extendedEvaluationDetails),
+            errorMessage: details.errorMessage,
+            targetingRuleKey: metadata.string(DatadogProviderMetadata.targetingRuleKey)
         )
     }
 }
@@ -114,6 +116,14 @@ extension Dictionary where Key == String, Value == FlagMetadataValue {
             return nil
         }
         return value
+    }
+
+    fileprivate func number(_ key: String) -> Double? {
+        switch self[key] {
+        case .integer(let value): return Double(value)
+        case .double(let value): return value
+        default: return nil
+        }
     }
 
     fileprivate func features(prefix: String) -> [String: AnyValue] {

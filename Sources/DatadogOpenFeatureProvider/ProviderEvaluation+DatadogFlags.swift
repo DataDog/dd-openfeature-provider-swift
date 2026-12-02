@@ -197,6 +197,7 @@ extension FlagDetailsWithExposure {
             }
             return .double(value)
         }
+        metadata[DatadogProviderMetadata.targetingRuleKey] = telemetry.targetingRuleKey.map(FlagMetadataValue.string)
         metadata[DatadogProviderMetadata.exposureCacheHit] = exposure.isExposure ? .boolean(exposure.isCacheHit) : nil
         for (key, value) in telemetry.exposureFeatures {
             metadata[DatadogProviderMetadata.exposureFeaturePrefix + key] = FlagMetadataValue(splitFeature: value)
