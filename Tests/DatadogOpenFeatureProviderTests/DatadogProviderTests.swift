@@ -7,9 +7,12 @@
 import Testing
 import Foundation
 import OpenFeature
+@_spi(Internal)
 import DatadogFlags
 import DatadogInternal
 @testable import DatadogOpenFeatureProvider
+
+// swiftlint:disable file_length
 
 // MARK: - DatadogProvider Integration Tests
 
@@ -19,7 +22,12 @@ internal struct FlagEvaluationTests {
     func booleanEvaluation() async throws {
         // Given
         let mockFlagsClient = DatadogFlagsClientMock()
-        mockFlagsClient.setupFlag(key: "test-flag", value: AnyValue.bool(true), variant: "test-variant", reason: "test-reason")
+        mockFlagsClient.setupFlag(
+            key: "test-flag",
+            value: AnyValue.bool(true),
+            variant: "test-variant",
+            reason: "test-reason"
+        )
         let provider = DatadogProvider(flagsClient: mockFlagsClient)
 
         // When
@@ -34,7 +42,12 @@ internal struct FlagEvaluationTests {
     @Test("String flag evaluation")
     func stringEvaluation() async throws {
         let mockFlagsClient = DatadogFlagsClientMock()
-        mockFlagsClient.setupFlag(key: "test-flag", value: AnyValue.string("test-value"), variant: "test-variant", reason: "test-reason")
+        mockFlagsClient.setupFlag(
+            key: "test-flag",
+            value: AnyValue.string("test-value"),
+            variant: "test-variant",
+            reason: "test-reason"
+        )
 
         let provider = DatadogProvider(flagsClient: mockFlagsClient)
         let result = try provider.getStringEvaluation(key: "test-flag", defaultValue: "default", context: nil)
@@ -47,7 +60,12 @@ internal struct FlagEvaluationTests {
     @Test("Integer flag evaluation")
     func integerEvaluation() async throws {
         let mockFlagsClient = DatadogFlagsClientMock()
-        mockFlagsClient.setupFlag(key: "test-flag", value: AnyValue.int(42), variant: "test-variant", reason: "test-reason")
+        mockFlagsClient.setupFlag(
+            key: "test-flag",
+            value: AnyValue.int(42),
+            variant: "test-variant",
+            reason: "test-reason"
+        )
 
         let provider = DatadogProvider(flagsClient: mockFlagsClient)
         let result = try provider.getIntegerEvaluation(key: "test-flag", defaultValue: 0, context: nil)
@@ -60,7 +78,12 @@ internal struct FlagEvaluationTests {
     @Test("Double flag evaluation")
     func doubleEvaluation() async throws {
         let mockFlagsClient = DatadogFlagsClientMock()
-        mockFlagsClient.setupFlag(key: "test-flag", value: AnyValue.double(3.14), variant: "test-variant", reason: "test-reason")
+        mockFlagsClient.setupFlag(
+            key: "test-flag",
+            value: AnyValue.double(3.14),
+            variant: "test-variant",
+            reason: "test-reason"
+        )
 
         let provider = DatadogProvider(flagsClient: mockFlagsClient)
         let result = try provider.getDoubleEvaluation(key: "test-flag", defaultValue: 0.0, context: nil)
@@ -73,7 +96,12 @@ internal struct FlagEvaluationTests {
     @Test("Direct provider integration")
     func directProviderIntegration() async throws {
         let mockFlagsClient = DatadogFlagsClientMock()
-        mockFlagsClient.setupFlag(key: "test-bool", value: AnyValue.bool(true), variant: "on", reason: "targeting_match")
+        mockFlagsClient.setupFlag(
+            key: "test-bool",
+            value: AnyValue.bool(true),
+            variant: "on",
+            reason: "targeting_match"
+        )
 
         let provider = DatadogProvider(flagsClient: mockFlagsClient)
 
@@ -115,14 +143,19 @@ internal struct ProviderMetadataTests {
     @Test("Empty metadata in evaluation results")
     func emptyMetadataInResults() async throws {
         let mockFlagsClient = DatadogFlagsClientMock()
-        mockFlagsClient.setupFlag(key: "test-flag", value: AnyValue.bool(true), variant: "on", reason: "targeting_match")
+        mockFlagsClient.setupFlag(
+            key: "test-flag",
+            value: AnyValue.bool(true),
+            variant: "on",
+            reason: "targeting_match"
+        )
 
         let provider = DatadogProvider(flagsClient: mockFlagsClient)
         let context = MutableContext(
             targetingKey: "user456",
             structure: MutableStructure(attributes: [
                 "segment": Value.string("beta"),
-                "plan": Value.string("pro"),
+                "plan": Value.string("pro")
             ])
         )
 
@@ -132,6 +165,30 @@ internal struct ProviderMetadataTests {
         #expect(result.variant == "on")
         #expect(result.reason == "targeting_match")
         #expect(result.flagMetadata.isEmpty)
+    }
+
+    @Test("Extended details and the provisional root verdict are projected as metadata")
+    func extendedDetailsAndRootVerdict() async throws {
+        let mockFlagsClient = ExposureFlagsClientMock()
+        mockFlagsClient.setupFlag(key: "test-flag", value: .bool(true), variant: "on", reason: "TARGETING_MATCH")
+        mockFlagsClient.allocationKeys["test-flag"] = "allocation"
+        mockFlagsClient.queue("test-flag", .exposure(cacheHit: true))
+        mockFlagsClient.serialID = 7.5
+        mockFlagsClient.targetingRuleKey = "rule-1"
+        let envelope =
+            #"{"version":1,"parentEvaluations":["#
+            + #"{"flagKey":"parent","reason":"STATIC","doLog":false,"isPresentInAssignment":true}]}"#
+        mockFlagsClient.extendedEvaluationDetails["test-flag"] = envelope
+        let provider = DatadogProvider(flagsClient: mockFlagsClient)
+
+        let result = try provider.getBooleanEvaluation(key: "test-flag", defaultValue: false, context: nil)
+
+        #expect(result.flagMetadata["__dd_extended_evaluation_details"] == .string(envelope))
+        #expect(result.flagMetadata["allocationKey"] == .string("allocation"))
+        #expect(result.flagMetadata[DatadogProviderMetadata.exposureCacheHit] == .boolean(true))
+        #expect(result.flagMetadata[DatadogProviderMetadata.doLog] == .boolean(true))
+        #expect(result.flagMetadata[DatadogProviderMetadata.serialID] == .double(7.5))
+        #expect(result.flagMetadata[DatadogProviderMetadata.targetingRuleKey] == .string("rule-1"))
     }
 }
 
@@ -146,7 +203,7 @@ internal struct ContextManagementTests {
             targetingKey: "user123",
             structure: MutableStructure(attributes: [
                 "email": Value.string("test@example.com"),
-                "age": Value.integer(25),
+                "age": Value.integer(25)
             ])
         )
 

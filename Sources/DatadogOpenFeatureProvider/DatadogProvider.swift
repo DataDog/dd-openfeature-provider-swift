@@ -12,7 +12,7 @@ import DatadogFlags
 import DatadogInternal
 
 public class DatadogProvider: FeatureProvider {
-    public let hooks: [any Hook] = []
+    public let hooks: [any Hook]
     public let metadata: ProviderMetadata
 
     private let flagsClient: FlagsClientProtocol
@@ -21,14 +21,17 @@ public class DatadogProvider: FeatureProvider {
         name: String = FlagsClient.defaultName,
         core: DatadogCoreProtocol = CoreRegistry.default
     ) {
-        self.flagsClient = FlagsClient.create(name: name, in: core)
+        let flagsClient = FlagsClient.create(name: name, in: core)
+        self.flagsClient = flagsClient
         self.metadata = DatadogProviderMetadata()
+        self.hooks = [DatadogTelemetryHook(flagsClient: flagsClient)]
     }
 
     /// Internal initializer for testing purposes only
     internal init(flagsClient: FlagsClientProtocol) {
         self.flagsClient = flagsClient
         self.metadata = DatadogProviderMetadata()
+        self.hooks = [DatadogTelemetryHook(flagsClient: flagsClient)]
     }
 
     public func initialize(initialContext: EvaluationContext?) async throws {
@@ -73,46 +76,90 @@ public class DatadogProvider: FeatureProvider {
         }
     }
 
-    public func getBooleanEvaluation(key: String, defaultValue: Bool, context: EvaluationContext?) throws -> ProviderEvaluation<Bool> {
-        ProviderEvaluation(evaluate(key: key, defaultValue: defaultValue))
+    public func getBooleanEvaluation(
+        key: String,
+        defaultValue: Bool,
+        context: EvaluationContext?
+    ) throws -> ProviderEvaluation<Bool> {
+        let result = evaluate(key: key, defaultValue: defaultValue)
+        return ProviderEvaluation(result)
     }
 
-    public func getStringEvaluation(key: String, defaultValue: String, context: EvaluationContext?) throws -> ProviderEvaluation<String> {
-        ProviderEvaluation(evaluate(key: key, defaultValue: defaultValue))
+    public func getStringEvaluation(
+        key: String,
+        defaultValue: String,
+        context: EvaluationContext?
+    ) throws -> ProviderEvaluation<String> {
+        let result = evaluate(key: key, defaultValue: defaultValue)
+        return ProviderEvaluation(result)
     }
 
-    public func getIntegerEvaluation(key: String, defaultValue: Int64, context: EvaluationContext?) throws -> ProviderEvaluation<Int64> {
-        ProviderEvaluation(evaluate(key: key, defaultValue: Int(defaultValue)))
+    public func getIntegerEvaluation(
+        key: String,
+        defaultValue: Int64,
+        context: EvaluationContext?
+    ) throws -> ProviderEvaluation<Int64> {
+        let result = evaluate(key: key, defaultValue: Int(defaultValue))
+        return ProviderEvaluation(result)
     }
 
-    public func getDoubleEvaluation(key: String, defaultValue: Double, context: EvaluationContext?) throws -> ProviderEvaluation<Double> {
-        ProviderEvaluation(evaluate(key: key, defaultValue: defaultValue))
+    public func getDoubleEvaluation(
+        key: String,
+        defaultValue: Double,
+        context: EvaluationContext?
+    ) throws -> ProviderEvaluation<Double> {
+        let result = evaluate(key: key, defaultValue: defaultValue)
+        return ProviderEvaluation(result)
     }
 
-    public func getObjectEvaluation(key: String, defaultValue: Value, context: EvaluationContext?) throws -> ProviderEvaluation<Value> {
+    public func getObjectEvaluation(
+        key: String,
+        defaultValue: Value,
+        context: EvaluationContext?
+    ) throws -> ProviderEvaluation<Value> {
         let defaultAnyValue = try AnyValue(defaultValue)
-        return ProviderEvaluation(evaluate(key: key, defaultValue: defaultAnyValue))
+        let result = evaluate(key: key, defaultValue: defaultAnyValue)
+        return ProviderEvaluation(result)
     }
 
-    /// Evaluates through the native client and records the exposure decision for ``ExposureHook``.
-    private func evaluate<T>(key: String, defaultValue: T) -> FlagDetails<T> where T: Equatable, T: FlagValue {
-        guard let result = (flagsClient as? FlagsClientInternal)?.getDetailsWithExposure(key: key, defaultValue: defaultValue) else {
-            return flagsClient.getDetails(key: key, defaultValue: defaultValue)
+    /// Resolves through the native SPI without observation. The provider-owned final hook observes exactly once.
+    private func evaluate<T>(
+        key: String,
+        defaultValue: T
+    ) -> FlagDetailsWithExposure<T> where T: Equatable, T: FlagValue {
+        guard let result = (flagsClient as? FlagsClientInternal)?.resolveDetails(
+            key: key,
+            defaultValue: defaultValue
+        ) else {
+            return FlagDetailsWithExposure(
+                details: flagsClient.getDetails(key: key, defaultValue: defaultValue),
+                exposure: FlagExposureDecision(
+                    isExposure: false,
+                    isCacheHit: false,
+                    targetingKey: nil,
+                    features: [:]
+                )
+            )
         }
-        ExposureDecisionStore.record(.init(
-            flagKey: key,
-            variant: result.details.variant,
-            allocationKey: result.details.allocationKey,
-            targetingKey: result.exposure.targetingKey,
-            decision: result.exposure
-        ))
-        return result.details
+        return result
     }
 }
 
 internal struct DatadogProviderMetadata: ProviderMetadata {
     static let providerName = "datadog"
     static let allocationKey = "allocationKey"
+    static let extendedEvaluationDetails = "__dd_extended_evaluation_details"
+    static let evaluatedAtMs = "__dd_eval_timestamp_ms"
+    static let observeFullEvaluationData = "__dd_observe_full_evaluation_data"
+    static let evaluationTelemetryOptedOut = "__dd_evaluation_telemetry_opted_out"
+    static let doLog = "__dd_do_log"
+    static let serialID = "__dd_split_serial_id"
+    static let targetingRuleKey = "__dd_targeting_rule_key"
+    static let exposureCacheHit = "__dd_exposure_cache_hit"
+    static let valueType = "variationType"
+    static let publicHookFeaturePrefix = "__dd_feature."
+    static let exposureFeaturePrefix = "__dd_exposure_feature."
+    static let evaluationFeaturePrefix = "__dd_evaluation_feature."
 
     let name: String? = Self.providerName
 }

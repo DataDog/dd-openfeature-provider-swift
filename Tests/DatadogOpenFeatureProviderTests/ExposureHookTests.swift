@@ -18,6 +18,10 @@ internal final class ExposureFlagsClientMock: DatadogFlagsClientMock, FlagsClien
     private var queued: [String: [FlagExposureDecision]] = [:]
     var allocationKeys: [String: String] = [:]
     var metadata: [String: [String: AnyValue]] = [:]
+    var extendedEvaluationDetails: [String: String] = [:]
+    var serialID: Double = 1
+    var targetingRuleKey: String?
+    var observations: [(FlagEvaluationObservation, FlagsEvaluationContext)] = []
 
     func queue(_ key: String, _ decisions: FlagExposureDecision...) {
         lock.lock()
@@ -25,21 +29,54 @@ internal final class ExposureFlagsClientMock: DatadogFlagsClientMock, FlagsClien
         queued[key, default: []].append(contentsOf: decisions)
     }
 
-    func getDetailsWithExposure<T>(key: String, defaultValue: T) -> FlagDetailsWithExposure<T>? where T: Equatable, T: FlagValue {
+    func resolveDetails<T>(
+        key: String,
+        defaultValue: T
+    ) -> FlagDetailsWithExposure<T>? where T: Equatable, T: FlagValue {
         var details = getDetails(key: key, defaultValue: defaultValue)
         details.allocationKey = allocationKeys[key]
         details.flagMetadata = metadata[key] ?? [:]
         lock.lock()
         let decision = queued[key]?.isEmpty == false ? queued[key]!.removeFirst() : .none
         lock.unlock()
-        return FlagDetailsWithExposure(details: details, exposure: decision)
+        return FlagDetailsWithExposure(
+            details: details,
+            exposure: decision,
+            extendedEvaluationDetails: extendedEvaluationDetails[key],
+            telemetry: FlagEvaluationTelemetry(
+                evaluatedAtMs: 1,
+                observeFullEvaluationData: false,
+                evaluationTelemetryOptedOut: false,
+                valueType: "boolean",
+                doLog: decision.isExposure,
+                serialID: serialID,
+                targetingRuleKey: targetingRuleKey,
+                exposureFeatures: [:],
+                evaluationFeatures: [:]
+            )
+        )
+    }
+
+    func observeEvaluation(_ evaluation: FlagEvaluationObservation, context: FlagsEvaluationContext) {
+        lock.lock()
+        observations.append((evaluation, context))
+        lock.unlock()
     }
 }
 
 extension FlagExposureDecision {
-    static let none = FlagExposureDecision(isExposure: false, isCacheHit: false, targetingKey: nil, features: [:])
+    static let none = FlagExposureDecision(
+        isExposure: false,
+        isCacheHit: false,
+        targetingKey: nil,
+        features: [:]
+    )
 
-    static func exposure(cacheHit: Bool, targetingKey: String? = "user-1", features: [String: AnyValue] = [:]) -> FlagExposureDecision {
+    static func exposure(
+        cacheHit: Bool,
+        targetingKey: String? = "user-1",
+        features: [String: AnyValue] = [:]
+    ) -> FlagExposureDecision {
         FlagExposureDecision(isExposure: true, isCacheHit: cacheHit, targetingKey: targetingKey, features: features)
     }
 }
@@ -91,7 +128,10 @@ struct ExposureHookEndToEndTests {
     private func makeClient(_ native: DatadogFlagsClientMock, hook: ExposureHook) async -> Client {
         await OpenFeatureAPI.shared.setProviderAndWait(
             provider: DatadogProvider(flagsClient: native),
-            initialContext: MutableContext(targetingKey: "user-1", structure: MutableStructure(attributes: ["tier": .string("gold")]))
+            initialContext: MutableContext(
+                targetingKey: "user-1",
+                structure: MutableStructure(attributes: ["tier": .string("gold")])
+            )
         )
         let client = OpenFeatureAPI.shared.getClient(name: UUID().uuidString, version: nil)
         client.addHooks(hook)
@@ -105,7 +145,14 @@ struct ExposureHookEndToEndTests {
         native.allocationKeys["flag"] = "allocation"
         native.queue(
             "flag",
-            .exposure(cacheHit: false, features: ["holdout.key": .string("h-1"), "holdout.weight": .double(0.5), "holdout.on": .bool(true)]),
+            .exposure(
+                cacheHit: false,
+                features: [
+                    "holdout.key": .string("h-1"),
+                    "holdout.weight": .double(0.5),
+                    "holdout.on": .bool(true)
+                ]
+            ),
             .exposure(cacheHit: true)
         )
         let recorder = EvaluationRecorder()
@@ -123,9 +170,74 @@ struct ExposureHookEndToEndTests {
         #expect(first.targetingKey == "user-1")
         #expect(first.evaluationContext?.getTargetingKey() == "user-1")
         #expect(first.errorCode == nil)
-        #expect(first.features == ["holdout.key": .string("h-1"), "holdout.weight": .double(0.5), "holdout.on": .boolean(true)])
+        #expect(first.features == [
+            "holdout.key": .string("h-1"),
+            "holdout.weight": .double(0.5),
+            "holdout.on": .boolean(true)
+        ])
         #expect(first.isExposure && !first.isCacheHit && first.shouldSend)
         #expect(all[1].isExposure && all[1].isCacheHit && !all[1].shouldSend)
+        #expect(native.observations.count == 2, "the provider-owned final hook observes each resolution exactly once")
+    }
+
+    @Test("Dependencies callback in trace order and one callback failure does not stop later records")
+    func dependencyCallbacksAreStatelessAndIsolated() async {
+        let native = ExposureFlagsClientMock()
+        native.setupFlag(key: "root", value: .bool(true), variant: "root-on", reason: "TARGETING_MATCH")
+        native.allocationKeys["root"] = "root-allocation"
+        native.queue("root", .exposure(cacheHit: false))
+        native.extendedEvaluationDetails["root"] =
+            #"{"version":1,"parentEvaluations":["#
+            + #"{"flagKey":"selected","variant":"on","reason":"TARGETING_MATCH","allocationKey":"a","#
+            + #""doLog":true,"isPresentInAssignment":true,"exposureCacheHit":false},"#
+            + #"{"flagKey":"rejected","variant":"off","reason":"DEFAULT","allocationKey":"b","#
+            + #""doLog":true,"isPresentInAssignment":false},"#
+            + #"{"flagKey":"failed","reason":"ERROR","errorCode":"FLAG_NOT_FOUND","#
+            + #""doLog":false,"isPresentInAssignment":false}]}"#
+        let recorder = EvaluationRecorder()
+        let client = await makeClient(native, hook: ExposureHook { evaluation in
+            recorder.record(evaluation)
+            if evaluation.flagKey == "selected" { throw CallbackError() }
+        })
+
+        _ = client.getBooleanDetails(key: "root", defaultValue: false)
+
+        #expect(recorder.all.map(\.flagKey) == ["selected", "rejected", "failed", "root"])
+        #expect(recorder.all.map(\.isExposure) == [true, false, false, true])
+        #expect(recorder.all[2].errorCode == .flagNotFound)
+    }
+
+    @Test("Absent or invalid dependency envelopes degrade to exactly one root callback")
+    func invalidDependencyEnvelopesAreRootOnly() async throws {
+        let oversizedParents = (0...64)
+            .map {
+                #"{"flagKey":"parent-\#($0)","reason":"DEFAULT","doLog":false,"isPresentInAssignment":false}"#
+            }
+            .joined(separator: ",")
+        let envelopes: [String?] = [
+            nil,
+            "not-json",
+            #"{"version":99,"parentEvaluations":["#
+                + #"{"flagKey":"partial","reason":"DEFAULT","doLog":false,"isPresentInAssignment":false}]}"#,
+            #"{"version":1,"parentEvaluations":["#
+                + #"\#(oversizedParents)]}"#
+        ]
+
+        for envelope in envelopes {
+            let native = ExposureFlagsClientMock()
+            native.setupFlag(key: "root", value: .bool(true), variant: "root-on", reason: "TARGETING_MATCH")
+            native.allocationKeys["root"] = "root-allocation"
+            native.queue("root", .exposure(cacheHit: false))
+            native.extendedEvaluationDetails["root"] = envelope
+            let recorder = EvaluationRecorder()
+            let client = await makeClient(native, hook: ExposureHook { recorder.record($0) })
+
+            let details = client.getBooleanDetails(key: "root", defaultValue: false)
+
+            #expect(details.value == true)
+            #expect(recorder.all.map(\.flagKey) == ["root"])
+            #expect(native.observations.count == 1)
+        }
     }
 
     @Test("Split features reach OpenFeature metadata as __dd_feature entries with the allocation key")
@@ -138,7 +250,10 @@ struct ExposureHookEndToEndTests {
 
         let details = client.getBooleanDetails(key: "flag", defaultValue: false)
 
-        #expect(details.flagMetadata == ["allocationKey": .string("allocation"), "__dd_feature.holdout.key": .string("h-1")])
+        #expect(details.flagMetadata["allocationKey"] == .string("allocation"))
+        #expect(details.flagMetadata["__dd_feature.holdout.key"] == .string("h-1"))
+        #expect(details.flagMetadata["__dd_exposure_feature.holdout.key"] == nil)
+        #expect(details.flagMetadata["__dd_evaluation_feature.holdout.key"] == nil)
     }
 
     @Test("A throwing callback leaves the evaluation unchanged and logs the first failure as a warning")
@@ -173,74 +288,49 @@ struct ExposureHookEndToEndTests {
 
 @Suite("ExposureHook decision matching")
 struct ExposureHookMatchingTests {
-    private func entry(_ key: String, targetingKey: String?, _ decision: FlagExposureDecision, variant: String? = "on", allocationKey: String? = "allocation") -> ExposureDecisionStore.Entry {
-        ExposureDecisionStore.Entry(flagKey: key, variant: variant, allocationKey: allocationKey, targetingKey: targetingKey, decision: decision)
-    }
-
-    private func handle(_ hook: ExposureHook, _ key: String, targetingKey: String?, errorCode: ErrorCode? = nil, provider: String? = "datadog", variant: String? = "on") {
+    private func handle(
+        _ hook: ExposureHook,
+        provider: String? = "datadog",
+        errorCode: ErrorCode? = nil,
+        metadata: [String: FlagMetadataValue] = [:]
+    ) {
         hook.handle(
-            flagKey: key,
-            variant: variant,
-            flagMetadata: ["allocationKey": .string("allocation")],
+            flagKey: "flag",
+            variant: "on",
+            flagMetadata: metadata,
             errorCode: errorCode,
-            context: targetingKey.map { MutableContext(targetingKey: $0) },
+            context: MutableContext(targetingKey: "A"),
             providerName: provider
         )
     }
 
-    @Test("Nested evaluations of one flag for different subjects each get their own decision")
-    func nestedDifferentSubjects() {
-        ExposureDecisionStore.removeAll()
+    @Test("The exposure verdict is reconstructed from final metadata")
+    func statelessVerdict() {
         let recorder = EvaluationRecorder()
         let hook = ExposureHook { recorder.record($0) }
-        ExposureDecisionStore.record(entry("flag", targetingKey: "A", .exposure(cacheHit: false, targetingKey: "A")))
-        ExposureDecisionStore.record(entry("flag", targetingKey: "B", .exposure(cacheHit: true, targetingKey: "B")))
+        handle(hook, metadata: [
+            DatadogProviderMetadata.allocationKey: .string("allocation"),
+            DatadogProviderMetadata.doLog: .boolean(true),
+            DatadogProviderMetadata.exposureCacheHit: .boolean(true),
+            "__dd_feature.cohort": .string("one")
+        ])
 
-        handle(hook, "flag", targetingKey: "B")
-        handle(hook, "flag", targetingKey: "A")
-
-        #expect(recorder.all.map(\.targetingKey) == ["B", "A"])
-        #expect(recorder.all.map(\.isCacheHit) == [true, false])
-        #expect(recorder.all.map(\.shouldSend) == [false, true])
-    }
-
-    @Test("The decision must match the variant of the evaluation")
-    func variantMismatch() {
-        ExposureDecisionStore.removeAll()
-        let recorder = EvaluationRecorder()
-        let hook = ExposureHook { recorder.record($0) }
-        ExposureDecisionStore.record(entry("flag", targetingKey: "A", .exposure(cacheHit: false, targetingKey: "A"), variant: "off"))
-
-        handle(hook, "flag", targetingKey: "A", variant: "on")
-
-        #expect(recorder.all.map(\.isExposure) == [false])
+        #expect(recorder.all.first?.isExposure == true)
+        #expect(recorder.all.first?.isCacheHit == true)
+        #expect(recorder.all.first?.features == ["cohort": .string("one")])
     }
 
     @Test("A failed evaluation is a non-exposure")
     func failedEvaluation() {
-        ExposureDecisionStore.removeAll()
         let recorder = EvaluationRecorder()
         let hook = ExposureHook { recorder.record($0) }
-        ExposureDecisionStore.record(entry("flag", targetingKey: "A", .exposure(cacheHit: false, targetingKey: "A")))
-
-        handle(hook, "flag", targetingKey: "A", errorCode: .general)
+        handle(hook, errorCode: .general, metadata: [
+            DatadogProviderMetadata.allocationKey: .string("allocation"),
+            DatadogProviderMetadata.doLog: .boolean(true)
+        ])
 
         #expect(recorder.all.map(\.isExposure) == [false])
         #expect(recorder.all.first?.errorCode == .general)
-        #expect(recorder.all.first?.features.isEmpty == true)
-    }
-
-    @Test("An evaluation before any context has no targeting key")
-    func noContext() {
-        ExposureDecisionStore.removeAll()
-        let recorder = EvaluationRecorder()
-        let hook = ExposureHook { recorder.record($0) }
-        ExposureDecisionStore.record(entry("flag", targetingKey: nil, .exposure(cacheHit: false, targetingKey: nil)))
-
-        handle(hook, "flag", targetingKey: nil)
-
-        #expect(recorder.all.first?.targetingKey == nil)
-        #expect(recorder.all.first?.isExposure == true)
     }
 
     @Test("Evaluations of other providers are skipped with one warning")
@@ -249,72 +339,11 @@ struct ExposureHookMatchingTests {
         let recorder = EvaluationRecorder()
         let hook = ExposureHook({ recorder.record($0) }, logger: { logger })
 
-        handle(hook, "flag", targetingKey: "A", provider: "other")
-        handle(hook, "flag", targetingKey: "A", provider: nil)
+        handle(hook, provider: "other")
+        handle(hook, provider: nil)
 
         #expect(recorder.all.isEmpty)
         #expect(logger.messages(at: .warn).filter { $0.contains("DatadogProvider") }.count == 1)
-    }
-
-    @Test("The evaluation context is a copy")
-    func contextCopy() {
-        let recorder = EvaluationRecorder()
-        let hook = ExposureHook { recorder.record($0) }
-        let context = MutableContext(targetingKey: "A")
-
-        hook.handle(flagKey: "flag", variant: "on", flagMetadata: [:], errorCode: nil, context: context, providerName: "datadog")
-        context.setTargetingKey(targetingKey: "changed")
-
-        #expect(recorder.all.first?.evaluationContext?.getTargetingKey() == "A")
-    }
-
-    @Test("Each thread keeps at most the newest entries")
-    func capacity() {
-        ExposureDecisionStore.removeAll()
-        for index in 0..<(ExposureDecisionStore.capacity + 4) {
-            ExposureDecisionStore.record(entry("flag-\(index)", targetingKey: "A", .none))
-        }
-
-        #expect(ExposureDecisionStore.count == ExposureDecisionStore.capacity)
-        #expect(ExposureDecisionStore.find(flagKey: "flag-0", variant: "on", allocationKey: "allocation", targetingKey: "A") == nil)
-        #expect(ExposureDecisionStore.find(flagKey: "flag-19", variant: "on", allocationKey: "allocation", targetingKey: "A") != nil)
-    }
-
-    @Test("Concurrent evaluations keep the decision of their own thread")
-    func concurrentThreads() {
-        let native = ExposureFlagsClientMock()
-        let keys = (0..<8).map { "flag-\($0)" }
-        for key in keys {
-            native.setupFlag(key: key, value: .bool(true), variant: "on")
-            native.allocationKeys[key] = "allocation"
-        }
-        for _ in 0..<50 {
-            for (index, key) in keys.enumerated() {
-                native.queue(key, .exposure(cacheHit: index.isMultiple(of: 2), targetingKey: "A"))
-            }
-        }
-        let provider = DatadogProvider(flagsClient: native)
-        let recorder = EvaluationRecorder()
-        let hook = ExposureHook { recorder.record($0) }
-
-        DispatchQueue.concurrentPerform(iterations: keys.count * 50) { index in
-            let key = keys[index % keys.count]
-            let evaluation = try? provider.getBooleanEvaluation(key: key, defaultValue: false, context: nil)
-            hook.handle(
-                flagKey: key,
-                variant: evaluation?.variant,
-                flagMetadata: evaluation?.flagMetadata ?? [:],
-                errorCode: nil,
-                context: MutableContext(targetingKey: "A"),
-                providerName: "datadog"
-            )
-        }
-
-        let all = recorder.all
-        #expect(all.count == keys.count * 50)
-        for (index, key) in keys.enumerated() {
-            #expect(all.filter { $0.flagKey == key }.allSatisfy { $0.isExposure && $0.isCacheHit == index.isMultiple(of: 2) })
-        }
     }
 }
 
@@ -324,7 +353,7 @@ struct NativeErrorMappingTests {
         (FlagEvaluationError.providerNotReady, ErrorCode.providerNotReady),
         (.flagNotFound, .flagNotFound),
         (.typeMismatch, .typeMismatch),
-        (.invalidContext, .invalidContext),
+        (.invalidContext, .invalidContext)
     ])
     func mapsError(native: FlagEvaluationError, expected: ErrorCode) {
         let evaluation = ProviderEvaluation(FlagDetails(key: "flag", value: false, reason: "DEFAULT", error: native))
@@ -334,7 +363,9 @@ struct NativeErrorMappingTests {
 
     @Test("A successful evaluation keeps its reason and has no error code")
     func success() {
-        let evaluation = ProviderEvaluation(FlagDetails(key: "flag", value: true, variant: "on", reason: "TARGETING_MATCH"))
+        let evaluation = ProviderEvaluation(
+            FlagDetails(key: "flag", value: true, variant: "on", reason: "TARGETING_MATCH")
+        )
         #expect(evaluation.errorCode == nil)
         #expect(evaluation.reason == "TARGETING_MATCH")
     }
@@ -343,13 +374,18 @@ struct NativeErrorMappingTests {
     func hookSeesMappedError() async {
         await withCheckedContinuation { continuation in
             DispatchQueue.global().async {
-                ExposureDecisionStore.removeAll()
                 let recorder = EvaluationRecorder()
                 let hook = ExposureHook { recorder.record($0) }
                 let details = FlagDetails(key: "flag", value: false, error: .flagNotFound)
-                ExposureDecisionStore.record(.init(flagKey: "flag", variant: nil, allocationKey: nil, targetingKey: "A", decision: .exposure(cacheHit: false, targetingKey: "A")))
                 let evaluation = ProviderEvaluation(details)
-                hook.handle(flagKey: "flag", variant: evaluation.variant, flagMetadata: evaluation.flagMetadata, errorCode: evaluation.errorCode, context: MutableContext(targetingKey: "A"), providerName: "datadog")
+                hook.handle(
+                    flagKey: "flag",
+                    variant: evaluation.variant,
+                    flagMetadata: evaluation.flagMetadata,
+                    errorCode: evaluation.errorCode,
+                    context: MutableContext(targetingKey: "A"),
+                    providerName: "datadog"
+                )
                 #expect(recorder.all.first?.errorCode == .flagNotFound)
                 #expect(recorder.all.first?.isExposure == false)
                 continuation.resume()

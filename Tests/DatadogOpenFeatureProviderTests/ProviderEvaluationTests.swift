@@ -115,7 +115,7 @@ internal struct ComplexValueEvaluationTests {
         let anyValue = AnyValue.dictionary([
             "feature": AnyValue.string("advanced"),
             "level": AnyValue.int(3),
-            "enabled": AnyValue.bool(true),
+            "enabled": AnyValue.bool(true)
         ])
 
         let flagDetails = FlagDetails<AnyValue>(
@@ -141,23 +141,24 @@ internal struct ComplexValueEvaluationTests {
         #expect(evaluation.flagMetadata.isEmpty)
     }
 
+    // swiftlint:disable function_body_length
     @Test("Complex nested object evaluation")
     func providerEvaluationWithComplexAnyValue() async throws {
         let complexAnyValue = AnyValue.dictionary([
             "config": AnyValue.dictionary([
                 "timeout": AnyValue.int(30),
                 "retries": AnyValue.int(3),
-                "endpoint": AnyValue.string("https://api.example.com"),
+                "endpoint": AnyValue.string("https://api.example.com")
             ]),
             "features": AnyValue.array([
                 AnyValue.string("feature-a"),
                 AnyValue.string("feature-b"),
-                AnyValue.string("feature-c"),
+                AnyValue.string("feature-c")
             ]),
             "metadata": AnyValue.dictionary([
                 "version": AnyValue.string("2.1.0"),
-                "beta": AnyValue.bool(false),
-            ]),
+                "beta": AnyValue.bool(false)
+            ])
         ])
 
         let flagDetails = FlagDetails<AnyValue>(
@@ -205,23 +206,30 @@ internal struct ComplexValueEvaluationTests {
         #expect(evaluation.reason == "admin_override")
         #expect(evaluation.flagMetadata.isEmpty)
     }
+    // swiftlint:enable function_body_length
 }
 
 @Suite("ProviderEvaluation Metadata")
 internal struct ProviderEvaluationMetadataTests {
     @Test("allocationKey threaded into flagMetadata")
     func metadataThreadedIntoFlagMetadata() async throws {
-        let flagDetails = FlagDetails<Bool>(
+        var flagDetails = FlagDetails<Bool>(
             key: "test-flag",
             value: true,
             variant: "on",
             reason: "targeting_match",
             allocationKey: "alloc-abc"
         )
+        flagDetails.flagMetadata["__dd_feature.holdout.key"] = .string("holdout-a")
+        let extendedEvaluationDetails =
+            #"{"version":1,"parentEvaluations":["#
+            + #"{"flagKey":"parent","reason":"STATIC","doLog":false,"isPresentInAssignment":true}]}"#
 
-        let evaluation = ProviderEvaluation(flagDetails)
+        let evaluation = ProviderEvaluation(flagDetails, extendedEvaluationDetails: extendedEvaluationDetails)
 
         #expect(evaluation.flagMetadata["allocationKey"] == FlagMetadataValue.string("alloc-abc"))
+        #expect(evaluation.flagMetadata["__dd_feature.holdout.key"] == .string("holdout-a"))
+        #expect(evaluation.flagMetadata["__dd_extended_evaluation_details"] == .string(extendedEvaluationDetails))
     }
 
     @Test("Empty metadata produces empty flagMetadata")
@@ -267,7 +275,7 @@ internal struct ProviderEvaluationEdgeCaseTests {
             targetingKey: "user123",
             structure: MutableStructure(attributes: [
                 "plan": Value.string("premium"),
-                "region": Value.string("us-east"),
+                "region": Value.string("us-east")
             ])
         )
 

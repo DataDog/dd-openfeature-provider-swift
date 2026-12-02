@@ -42,7 +42,10 @@ public final class ExposureHook: Hook, @unchecked Sendable {
         self.init(callback, logger: { DD.logger })
     }
 
-    internal init(_ callback: @escaping @Sendable (ExposureEvaluation) throws -> Void, logger: @escaping @Sendable () -> CoreLogger) {
+    internal init(
+        _ callback: @escaping @Sendable (ExposureEvaluation) throws -> Void,
+        logger: @escaping @Sendable () -> CoreLogger
+    ) {
         self.callback = callback
         self.logger = logger
     }
@@ -51,17 +54,47 @@ public final class ExposureHook: Hook, @unchecked Sendable {
         true
     }
 
-    public func finally<HookValue>(ctx: HookContext<HookValue>, details: FlagEvaluationDetails<HookValue>, hints: [String: Any]) {
-        handle(
-            flagKey: ctx.flagKey,
-            variant: details.variant,
-            flagMetadata: details.flagMetadata,
-            errorCode: details.errorCode,
-            context: ctx.ctx,
-            providerName: ctx.providerMetadata?.name
-        )
+    public func finally<HookValue>(
+        ctx: HookContext<HookValue>,
+        details: FlagEvaluationDetails<HookValue>,
+        hints: [String: Any]
+    ) {
+        guard ctx.providerMetadata?.name == DatadogProviderMetadata.providerName else {
+            warnOnceAboutProvider(ctx.providerMetadata?.name)
+            return
+        }
+        let observation = FlagEvaluationObservation(details: details, flagKey: ctx.flagKey)
+        let context = ctx.ctx?.deepCopy()
+        let targetingKey = context?.getTargetingKey()
+        let extended = observation.rehydrated()
+        let root = extended.root
+        let records = extended.parentEvaluations + [root]
+        let rootSucceeded = root.errorCode == nil && root.reason != "ERROR"
+        for record in records {
+            let succeeded = record.errorCode == nil && record.reason != "ERROR"
+            let isExposure = rootSucceeded && succeeded && record.isPresentInAssignment && record.doLog
+                && record.allocationKey?.isEmpty == false && record.variant?.isEmpty == false
+            let evaluation = ExposureEvaluation(
+                flagKey: record.flagKey,
+                variant: record.variant,
+                allocationKey: record.allocationKey,
+                targetingKey: targetingKey,
+                evaluationContext: context,
+                errorCode: record.errorCode.flatMap { ErrorCode(canonicalName: $0.rawValue) },
+                features: (record.features?.publicHook ?? [:])
+                    .compactMapValues(FlagMetadataValue.init(splitFeature:)),
+                isExposure: isExposure,
+                isCacheHit: isExposure && record.exposureCacheHit == true
+            )
+            do {
+                try callback(evaluation)
+            } catch {
+                logCallbackFailure(error)
+            }
+        }
     }
 
+    // swiftlint:disable:next function_parameter_count
     internal func handle(
         flagKey: String,
         variant: String?,
@@ -76,9 +109,19 @@ public final class ExposureHook: Hook, @unchecked Sendable {
         }
         let allocationKey = flagMetadata[DatadogProviderMetadata.allocationKey]?.asString()
         let targetingKey = context.map { $0.getTargetingKey() }
-        let decision = errorCode == nil
-            ? ExposureDecisionStore.find(flagKey: flagKey, variant: variant, allocationKey: allocationKey, targetingKey: targetingKey)?.decision
-            : nil
+        let doLog: Bool
+        if case .boolean(let value) = flagMetadata[DatadogProviderMetadata.doLog] {
+            doLog = value
+        } else {
+            doLog = false
+        }
+        let cacheHit: Bool
+        if case .boolean(let value) = flagMetadata[DatadogProviderMetadata.exposureCacheHit] {
+            cacheHit = value
+        } else {
+            cacheHit = false
+        }
+        let isExposure = errorCode == nil && doLog && allocationKey?.isEmpty == false && variant?.isEmpty == false
         let evaluation = ExposureEvaluation(
             flagKey: flagKey,
             variant: variant,
@@ -86,9 +129,15 @@ public final class ExposureHook: Hook, @unchecked Sendable {
             targetingKey: targetingKey,
             evaluationContext: context?.deepCopy(),
             errorCode: errorCode,
-            features: decision?.features.compactMapValues(FlagMetadataValue.init(splitFeature:)) ?? [:],
-            isExposure: decision?.isExposure ?? false,
-            isCacheHit: decision?.isCacheHit ?? false
+            features: flagMetadata.reduce(into: [:]) { result, entry in
+                guard entry.key.hasPrefix(DatadogProviderMetadata.publicHookFeaturePrefix) else {
+                    return
+                }
+                let key = String(entry.key.dropFirst(DatadogProviderMetadata.publicHookFeaturePrefix.count))
+                result[key] = entry.value
+            },
+            isExposure: isExposure,
+            isCacheHit: isExposure && cacheHit
         )
         do {
             try callback(evaluation)
@@ -115,7 +164,10 @@ public final class ExposureHook: Hook, @unchecked Sendable {
         hasWarnedAboutProvider = true
         lock.unlock()
         if isFirstWarning {
-            logger().warn("`ExposureHook` received an evaluation from provider '\(providerName ?? "unknown")'. It reports evaluations of `DatadogProvider` only.")
+            logger().warn(
+                "`ExposureHook` received an evaluation from provider '\(providerName ?? "unknown")'. "
+                    + "It reports evaluations of `DatadogProvider` only."
+            )
         }
     }
 }
@@ -151,7 +203,8 @@ public struct ExposureEvaluation {
 
     /// For an exposure (`isExposure`), `true` when the client's exposure cache holds the same allocation, variant
     /// and split for the subject and flag. After an exposure of another assignment, or after the cache evicts the
-    /// entry, the next exposure is new.
+    /// entry, the next exposure is new. If the immutable evaluation metadata has no provisional cache verdict,
+    /// this remains `false`; eligibility (`isExposure`) does not depend on whether the verdict is present.
     public let isCacheHit: Bool
 
     /// `true` for a new exposure (`isExposure` and a cache miss). The Datadog write depends on
