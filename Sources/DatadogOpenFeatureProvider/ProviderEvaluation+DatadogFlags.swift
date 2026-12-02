@@ -189,7 +189,9 @@ extension FlagDetailsWithExposure {
         metadata[DatadogProviderMetadata.doLog] = .boolean(telemetry.doLog)
         metadata[DatadogProviderMetadata.valueType] = telemetry.valueType.map(FlagMetadataValue.string)
         metadata[DatadogProviderMetadata.serialID] = telemetry.serialID.flatMap { value in
-            guard value.isFinite else { return nil }
+            guard value.isFinite else {
+                return nil
+            }
             if value.rounded() == value, let integer = Int64(exactly: value) {
                 return .integer(integer)
             }
