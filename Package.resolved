@@ -5,8 +5,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/DataDog/dd-sdk-ios.git",
       "state" : {
-        "revision" : "ae95600298514d88330db28fb4e3d4954f7469a9",
-        "version" : "3.17.0"
+        "branch" : "david.ioinovitch/FFL-3700/core-provider-spi",
+        "revision" : "d124843266b21dbbd1ae7f37e852b98cd61d0dc3"
       }
     },
     {
