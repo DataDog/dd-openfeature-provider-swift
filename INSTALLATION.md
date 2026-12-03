@@ -9,10 +9,9 @@ The requirements and installation examples below apply to provider 0.3.0. For ol
 - **Xcode 16.0+ / Swift 6.0+ toolchain with Datadog SDK 3.17.0**; newer SDK releases may require a newer toolchain (the provider continues to use Swift 5 language mode)
 - **Platform Support:**
   - **Swift Package Manager**: iOS 15.0+, macOS 12.6+, watchOS 9.0+, tvOS 15.0+
-  - **CocoaPods**: iOS 15.0+ only
 - **Dependencies:**
   - Datadog SDK: `>= 3.17.0, < 4.0.0`
-  - OpenFeature Swift SDK: 0.3.1 with Swift Package Manager; 0.3.0 with CocoaPods
+  - OpenFeature Swift SDK: 0.3.1
 
 If your app also declares the Datadog SDK directly, its dependency requirement must overlap `>= 3.17.0, < 4.0.0`.
 
@@ -20,7 +19,7 @@ For Swift Package Manager, the required toolchain depends on the resolved SDK ve
 
 ### Older OS Targets
 
-Apps that need iOS 14, tvOS 14, or watchOS 8 must stay on provider `>= 0.2.2, < 0.3.0`, which requires Datadog SDK `>= 3.13.0, < 3.17.0`. Use `"0.2.2"..<"0.3.0"` in Swift Package Manager or `~> 0.2.2` in CocoaPods.
+Apps that need iOS 14, tvOS 14, or watchOS 8 must stay on provider `>= 0.2.2, < 0.3.0`, which requires Datadog SDK `>= 3.13.0, < 3.17.0`. Use `"0.2.2"..<"0.3.0"` in Swift Package Manager.
 
 ## Prerequisites
 
@@ -49,18 +48,7 @@ dependencies: [
 
 ### CocoaPods
 
-> **Note:** CocoaPods installation only supports iOS because OpenFeature 0.3.0 is the latest version published to CocoaPods and its podspec does not include tvOS or watchOS. For full platform support, use Swift Package Manager.
-
-Add this to your `Podfile`:
-
-```ruby
-pod 'DatadogOpenFeatureProvider', '~> 0.3.0'
-```
-
-Then run:
-```bash
-pod install
-```
+> **Note:** Provider 0.3.0 is the last release published to CocoaPods, because CocoaPods Trunk is now read-only. Later releases support only Swift Package Manager. To keep using CocoaPods, stay on provider 0.3.0 and follow the [0.3.0 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.3.0/INSTALLATION.md). It resolves Datadog SDK 3.20.0 or earlier, the last SDK version published to CocoaPods.
 
 ## Releases
 

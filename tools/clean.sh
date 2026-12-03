@@ -9,7 +9,6 @@ source ./tools/utils/argparse.sh
 
 set_description "Cleans up the local environment."
 define_arg "derived-data" "false" "Clean Xcode derived data." "store_true"
-define_arg "pods" "false" "Clean Pods." "store_true"
 define_arg "xcconfigs" "false" "Clean local xcconfigs." "store_true"
 define_arg "carthage" "false" "Clean Carthage cache." "store_true"
 
@@ -30,11 +29,6 @@ if [[ "$derived_data" == "true" ]]; then
     echo_subtitle "Cleaning Xcode derived data"
     clean_dir ~/Library/Developer/Xcode/DerivedData
     clean_dir ~/Library/org.swift.swiftpm
-fi
-
-if [[ "$pods" == "true" ]]; then
-    echo_subtitle "Cleaning Pods"
-    clean_dir ./IntegrationTests/Pods
 fi
 
 if [[ "$xcconfigs" == "true" ]]; then

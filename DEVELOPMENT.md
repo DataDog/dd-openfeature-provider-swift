@@ -75,7 +75,7 @@ xcodebuild -scheme DatadogOpenFeatureProvider -destination "generic/platform=wat
 
 `make latest-sdk-compatibility` checks the newest stable Datadog iOS SDK tag allowed by `Package.swift`, independently of the version pinned in `Package.resolved`. It works in a temporary copy and leaves the checkout and lockfile unchanged.
 
-The check explicitly requests that SDK version and verifies the resolved pin, so an incompatible release cannot be hidden by a fallback to an older SDK. It reuses platform compatibility validation, runs provider unit tests, and builds a consumer for iOS, macOS, tvOS, and watchOS at the provider's advertised deployment minimums. The consumer pins the selected SDK exactly. Prerelease tags are excluded; dependency constraints are never widened. CocoaPods remains covered by the existing smoke tests.
+The check explicitly requests that SDK version and verifies the resolved pin, so an incompatible release cannot be hidden by a fallback to an older SDK. It reuses platform compatibility validation, runs provider unit tests, and builds a consumer for iOS, macOS, tvOS, and watchOS at the provider's advertised deployment minimums. The consumer pins the selected SDK exactly. Prerelease tags are excluded; dependency constraints are never widened.
 
 This job requires Xcode 26.0 on a `macos:sequoia-arm64` runner, matching the Datadog iOS SDK 3.19.0 toolchain requirement of Swift 6.2. The mandatory pinned-dependency checks continue to use Xcode 16.2 with Datadog iOS SDK 3.17.0. When running this check locally, select a toolchain that supports the newest allowed SDK; an older toolchain is a failure, not a reason to skip that SDK.
 
@@ -124,7 +124,6 @@ The project uses Swift Package Manager with the following dependency strategy:
 
 2. **For Datadog SDK**:
    ```bash
-   # Keep Package.swift and the podspec dependency bounds aligned
    # Check deployment targets before widening the supported range
    # Test compatibility with: make platform-compatibility test
    # Update README.md and INSTALLATION.md requirements if needed
