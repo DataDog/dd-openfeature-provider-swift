@@ -2,7 +2,7 @@
 
 This guide covers how to install the Datadog OpenFeature Provider in your iOS, macOS, tvOS, or watchOS project.
 
-The requirements and installation examples below apply to provider 0.3.0. For older OS targets, use the [0.2.2 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.2.2/INSTALLATION.md).
+The requirements and installation examples below apply to provider 0.3.0 installed with Swift Package Manager. For CocoaPods, see [CocoaPods](#cocoapods). For older OS targets, use the [0.2.2 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.2.2/INSTALLATION.md).
 
 ## Requirements
 
@@ -48,7 +48,7 @@ dependencies: [
 
 ### CocoaPods
 
-> **Note:** Provider 0.3.0 is the last release published to CocoaPods, because CocoaPods Trunk is now read-only. Later releases support only Swift Package Manager. To keep using CocoaPods, stay on provider 0.3.0 and follow the [0.3.0 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.3.0/INSTALLATION.md). With CocoaPods, provider 0.3.0 resolves Datadog SDK 3.17.0 through 3.20.0, the last Datadog SDK version published to CocoaPods.
+> **Note:** Provider 0.3.0 is the last release published to CocoaPods, because CocoaPods Trunk is now read-only. Later releases support only Swift Package Manager. To keep using CocoaPods, stay on provider 0.3.0 and follow the [0.3.0 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.3.0/INSTALLATION.md). With CocoaPods, provider 0.3.0 supports iOS 15.0+ only, uses OpenFeature Swift SDK 0.3.0, and resolves Datadog SDK 3.17.0 through 3.20.0, the last Datadog SDK version published to CocoaPods.
 
 ## Releases
 
