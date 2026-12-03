@@ -48,7 +48,7 @@ dependencies: [
 
 ### CocoaPods
 
-> **Note:** Provider 0.3.0 is the last release published to CocoaPods, because CocoaPods Trunk is now read-only. Later releases support only Swift Package Manager. To keep using CocoaPods, stay on provider 0.3.0 and follow the [0.3.0 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.3.0/INSTALLATION.md). It resolves Datadog SDK 3.20.0 or earlier, the last SDK version published to CocoaPods.
+> **Note:** Provider 0.3.0 is the last release published to CocoaPods, because CocoaPods Trunk is now read-only. Later releases support only Swift Package Manager. To keep using CocoaPods, stay on provider 0.3.0 and follow the [0.3.0 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.3.0/INSTALLATION.md). With CocoaPods, provider 0.3.0 resolves Datadog SDK 3.17.0 through 3.20.0, the last Datadog SDK version published to CocoaPods.
 
 ## Releases
 

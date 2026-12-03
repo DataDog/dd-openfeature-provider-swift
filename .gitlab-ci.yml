@@ -19,10 +19,10 @@ variables:
   # Prefilled variables for running a pipeline manually:
   # Ref.: https://docs.gitlab.com/ee/ci/pipelines/index.html#prefill-variables-in-manual-pipelines
   RELEASE_GIT_TAG:
-    description: "The Git tag for the release pipeline. If set, release pipeline will be triggered for the given tag."
+    description: "If set, runs the test jobs with the release pipeline rules. Jobs run on the selected ref, not on this tag. Nothing is published."
   RELEASE_DRY_RUN:
     value: "1"
-    description: "Controls the dry run mode for the release pipeline. If set to '1', the pipeline will execute all steps but will not publish artifacts. If set to '0', the pipeline will run fully."
+    description: "Reserved for release automation. No job reads it yet."
 
 default:
   tags:
