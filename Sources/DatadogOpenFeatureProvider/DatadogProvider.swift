@@ -59,8 +59,9 @@ public class DatadogProvider: FeatureProvider {
                     //
                     // This also assumes context-set calls do not overlap: `currentState` is
                     // global to the client, so a concurrent `setEvaluationContext` could leave
-                    // it reflecting the other call's outcome. OpenFeature serializes context
-                    // changes, so this holds in practice.
+                    // it reflecting the other call's outcome. OpenFeature 0.3.x does not
+                    // serialize context changes (each update runs in its own `Task`), so
+                    // overlapping updates can read each other's outcome here.
                     if flagsClient.state.currentState == .stale {
                         // The client fell back to cached flags, so treat the context change as
                         // a success and surface staleness via `observe()` (matches Android).

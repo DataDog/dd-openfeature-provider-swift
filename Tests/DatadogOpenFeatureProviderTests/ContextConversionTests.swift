@@ -171,16 +171,39 @@ internal struct TypeConversionTests {
 
     @Test("String and absent assignment credentials preserve context-update semantics")
     func assignmentTokenStringsAndRemoval() throws {
-        for token in [Value.string("opaque-token"), .string(""), .null] {
+        let cases: [(Value, AnyValue)] = [
+            (.string("opaque-token"), .string("opaque-token")),
+            (.string(""), .string("")),
+            (.null, .null),
+        ]
+        for (token, expectedToken) in cases {
             let context = MutableContext(
                 targetingKey: "subject",
                 structure: MutableStructure(attributes: ["dd_assignment_token": token])
             )
             let flagsContext = try FlagsEvaluationContext(context)
-            let expectedToken = try AnyValue(token)
             #expect(flagsContext.attributes["dd_assignment_token"] == expectedToken)
         }
         #expect(try FlagsEvaluationContext(MutableContext(targetingKey: "subject")).attributes["dd_assignment_token"] == nil)
+    }
+
+    @Test("Assignment token does not stop conversion of other attributes")
+    func assignmentTokenKeepsOtherAttributes() throws {
+        // Enough keys that the token is rarely iterated last, so an early loop exit would drop attributes.
+        for token in [Value.string("opaque-token"), .integer(1)] {
+            var attributes: [String: Value] = ["dd_assignment_token": token]
+            for i in 0..<50 {
+                attributes["attr\(i)"] = .string("v\(i)")
+            }
+            let context = MutableContext(targetingKey: "subject", structure: MutableStructure(attributes: attributes))
+
+            let flagsContext = try FlagsEvaluationContext(context)
+
+            #expect(flagsContext.attributes.count == 51)
+            for i in 0..<50 {
+                #expect(flagsContext.attributes["attr\(i)"] == .string("v\(i)"))
+            }
+        }
     }
 
     @Test("Large numbers and numeric edge cases")

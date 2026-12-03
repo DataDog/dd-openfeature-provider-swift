@@ -272,8 +272,11 @@ internal struct ProviderEvaluationEdgeCaseTests {
 
     @Test("Native general and invalid-context errors map to OpenFeature error details")
     func providerEvaluationMapsNativeErrors() {
-        let cases: [(FlagEvaluationError, ErrorCode)] = [(.general, .general), (.invalidContext, .invalidContext)]
-        for (error, expectedCode) in cases {
+        let cases: [(FlagEvaluationError, ErrorCode, String)] = [
+            (.general, .general, "General error: Flag assignments are unavailable for the current subject."),
+            (.invalidContext, .invalidContext, "Invalid or missing context"),
+        ]
+        for (error, expectedCode, expectedMessage) in cases {
             let boolean = ProviderEvaluation(FlagDetails<Bool>(key: "flag", value: false, error: error))
             let string = ProviderEvaluation(FlagDetails<String>(key: "flag", value: "default", error: error))
             let integer = ProviderEvaluation<Int64>(FlagDetails<Int>(key: "flag", value: 0, error: error))
@@ -292,7 +295,7 @@ internal struct ProviderEvaluationEdgeCaseTests {
                 #expect(reason == Reason.error.rawValue)
             }
             for message in [boolean.errorMessage, string.errorMessage, integer.errorMessage, double.errorMessage, object.errorMessage] {
-                #expect(message != nil)
+                #expect(message == expectedMessage)
             }
         }
     }
