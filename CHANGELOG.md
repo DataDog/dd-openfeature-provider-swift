@@ -1,5 +1,7 @@
 # Unreleased
 
+- [CHANGED] Drop CocoaPods support. Provider 0.3.0 is the last release published to CocoaPods, because CocoaPods Trunk is now read-only. This matches the Datadog SDK, which no longer publishes to CocoaPods. Install later releases with Swift Package Manager. CocoaPods users can stay on provider 0.3.0; see the [0.3.0 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.3.0/INSTALLATION.md).
+
 # 0.3.0 / 2026-10-08
 
 - [CHANGED] Require Datadog SDK `>= 3.17.0, < 4.0.0` in Swift Package Manager and CocoaPods.

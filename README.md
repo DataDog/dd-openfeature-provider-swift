@@ -21,12 +21,11 @@ For apps targeting iOS 14, tvOS 14, or watchOS 8, use provider `>= 0.2.2, < 0.3.
 
 Swift Package Manager uses OpenFeature Swift SDK 0.3.1, the first release with watchOS and tvOS support. OpenFeature 0.4 and later require compatibility changes that will be handled separately.
 
-CocoaPods continues to use OpenFeature 0.3.0 because it is the latest version published to CocoaPods. As a result, CocoaPods installation remains iOS-only.
-
 ## Installation
 
 - **Swift Package Manager**: iOS 15+, macOS 12.6+, watchOS 9+, and tvOS 15+
-- **CocoaPods**: iOS 15+ only (the published OpenFeature 0.3.0 pod does not support tvOS or watchOS)
+
+Releases after 0.3.0 support only Swift Package Manager. CocoaPods users can stay on provider 0.3.0 from CocoaPods Trunk; see the [0.3.0 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.3.0/INSTALLATION.md).
 
 For installation instructions, see **[INSTALLATION.md](INSTALLATION.md)**.
 
