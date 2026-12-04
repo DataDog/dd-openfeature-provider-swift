@@ -123,6 +123,79 @@ internal struct DatadogCoreProviderTrackingTests {
         #expect(tracker.evaluationEvents.map(\.observeFullEvaluationData) == [false])
     }
 
+    // MARK: - Prerequisites (the browser's dependent-flag tracking)
+
+    private func dependentProvider(
+        _ kind: String,
+        tracker: FlagsTrackerMock,
+        configuration: DatadogCoreProvider.Configuration = .init()
+    ) -> DatadogCoreProvider {
+        let wire = kind == "rules"
+            ? Fixtures.wire(rules: Fixtures.rulesEntry(response: Fixtures.dependentRulesResponse))
+            : Fixtures.wire(precomputed: Fixtures.dependentPrecomputedEntry())
+        return makeProvider(wire, tracker: tracker, configuration: configuration)
+    }
+
+    @Test("tracks every prerequisite, and exposes only those on the served path", arguments: ["precomputed", "rules"])
+    func tracksPrerequisites(kind: String) async throws {
+        let tracker = FlagsTrackerMock()
+        let provider = dependentProvider(kind, tracker: tracker)
+        try await provider.initialize(initialContext: staticUser)
+
+        let result = try provider.getBooleanEvaluation(key: "root", defaultValue: false, context: staticUser)
+
+        #expect(result.value == true)
+        // An evaluation event for each prerequisite, in evaluation order, then one for the flag.
+        #expect(tracker.evaluationEvents.map(\.key) == ["off-path", "on-path", "root"])
+        #expect(tracker.evaluationEvents.map(\.assignment?.allocationKey) == ["off-path-allocation", "on-path-allocation", "on-path-rule"])
+        // Only the prerequisite on the served path is an exposure and a RUM flag evaluation, before the flag.
+        #expect(tracker.exposures.map(\.key) == ["on-path", "root"])
+        #expect(tracker.rumEvaluations.map(\.key) == ["on-path", "root"])
+        // The prerequisites come from the same configuration as the flag, with the same context and date.
+        let root = try #require(tracker.evaluationEvents.last)
+        #expect(root.configurationID != nil)
+        for prerequisite in tracker.evaluationEvents.dropLast() + tracker.exposures.dropLast() {
+            #expect(prerequisite.configurationID == root.configurationID)
+            #expect(prerequisite.observeFullEvaluationData == root.observeFullEvaluationData)
+            #expect(prerequisite.context == root.context)
+            #expect(prerequisite.evaluatedAt == root.evaluatedAt)
+            #expect(prerequisite.errorCode == nil)
+        }
+        // The exposure verdict in the metadata stays the verdict of the flag.
+        #expect(result.flagMetadata["__dd_exposure_cache_hit"] == .boolean(false))
+    }
+
+    @Test("tracks the prerequisites of a failed evaluation, without exposures", arguments: ["precomputed", "rules"])
+    func failedEvaluationPrerequisites(kind: String) async throws {
+        let tracker = FlagsTrackerMock()
+        let provider = dependentProvider(kind, tracker: tracker)
+        try await provider.initialize(initialContext: staticUser)
+
+        let result = try provider.getBooleanEvaluation(key: "failing-root", defaultValue: false, context: staticUser)
+
+        #expect(result.errorCode == .general)
+        #expect(tracker.evaluationEvents.map(\.key) == ["missing", "failing-root"])
+        #expect(tracker.evaluationEvents.map(\.errorCode) == ["FLAG_NOT_FOUND", "GENERAL"])
+        // A failed evaluation serves no value, so no prerequisite is on its path.
+        #expect(tracker.exposures.map(\.key) == ["failing-root"])
+        #expect(tracker.rumEvaluations.map(\.key) == ["failing-root"])
+    }
+
+    @Test("sends only the prerequisite exposures for an opted-out subject")
+    func optedOutSubjectPrerequisites() async throws {
+        let tracker = FlagsTrackerMock()
+        let optedOut = Fixtures.context("static-user", ["plan": .string("free"), "dd_evaluation_telemetry_opt_out": .boolean(true)])
+        let configuration = DatadogCoreProvider.Configuration(enableEvaluationTelemetryOptOutParameter: true)
+        let provider = dependentProvider("rules", tracker: tracker, configuration: configuration)
+        try await provider.initialize(initialContext: optedOut)
+
+        _ = try provider.getBooleanEvaluation(key: "root", defaultValue: false, context: optedOut)
+
+        #expect(tracker.exposures.map(\.key) == ["on-path", "root"])
+        #expect(tracker.evaluationEvents.isEmpty)
+        #expect(tracker.rumEvaluations.isEmpty)
+    }
+
     @Test("does not stamp a verdict for an allocation that does not log exposures")
     func noLogIsNotAnExposure() async throws {
         let tracker = FlagsTrackerMock()

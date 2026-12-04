@@ -63,6 +63,43 @@ internal enum CoreProviderFixtures {
         return entry
     }
 
+    /// A rules response with dependent flags. Each flag is Boolean, and serves `on` (true) from an allocation that logs
+    /// exposures:
+    /// - `root`: its first allocation, `off-path-rule`, needs `off-path` to serve `absent-variant`, which it does not.
+    ///   Its second allocation, `on-path-rule`, needs `on-path` to serve `on`, and serves.
+    /// - `on-path` and `off-path`: they serve every subject, from `on-path-allocation` and `off-path-allocation`.
+    /// - `failing-root`: it needs `missing`, a flag that the configuration does not have.
+    static let dependentRulesResponse = "Gi0KB29uLXBhdGgSIhAEGgIoASIaChJvbi1wYXRoLWFsbG9jYXRpb24iAiADKAEaLwoIb2ZmLXBhdGgSIxAEGgIoASIbChNvZmYtcGF0aC1hbGxvY2F0aW9uIgIgAygBGj8KBHJvb3QSNxAEGgIoASIXCg1vZmYtcGF0aC1ydWxlEAAiAiABKAEiFgoMb24tcGF0aC1ydWxlEAEiAiABKAEaLgoMZmFpbGluZy1yb290Eh4QBBoCKAEiFgoMbWlzc2luZy1ydWxlEAIiAiABKAEqAm9uKgdvbi1wYXRoKghvZmYtcGF0aCoOYWJzZW50LXZhcmlhbnQqB21pc3NpbmdKBloECAIQA0oGWgQIARAASgZaBAgEEAA="
+
+    /// A precomputed entry for `static-user` with the flags of `dependentRulesResponse`, as the server computes them,
+    /// with its `dependencyEvaluations`. The server could not evaluate `failing-root`: its prerequisite `missing` failed.
+    static func dependentPrecomputedEntry() -> [String: Any] {
+        func flag(_ allocationKey: String, dependencies: [[String: Any]]? = nil) -> [String: Any] {
+            var flag: [String: Any] = [
+                "allocationKey": allocationKey, "variationKey": "on", "variationType": "boolean",
+                "variationValue": true, "reason": "TARGETING_MATCH", "doLog": true,
+            ]
+            flag["dependencyEvaluations"] = dependencies
+            return flag
+        }
+        let flags = [
+            "root": flag("on-path-rule", dependencies: [
+                ["flagKey": "off-path", "isPresentInAssignment": false],
+                ["flagKey": "on-path", "isPresentInAssignment": true],
+            ]),
+            "on-path": flag("on-path-allocation"),
+            "off-path": flag("off-path-allocation"),
+        ]
+        let failingRoot: [String: Any] = [
+            "reason": "ERROR", "errorCode": "GENERAL",
+            "dependencyEvaluations": [["flagKey": "missing", "reason": "ERROR", "errorCode": "FLAG_NOT_FOUND"]],
+        ]
+        let attributes: [String: Any] = [
+            "createdAt": "2026-07-06T23:01:56.822Z", "flags": flags, "flagEvaluationErrors": ["failing-root": failingRoot],
+        ]
+        return ["response": json(["data": ["attributes": attributes]]), "context": ["targetingKey": "static-user", "plan": "free"]]
+    }
+
     /// A portable configuration string with these entries.
     static func wire(precomputed: Any? = nil, rules: Any? = nil) -> String {
         var envelope: [String: Any] = ["version": 1]

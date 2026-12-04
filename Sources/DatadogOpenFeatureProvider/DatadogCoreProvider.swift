@@ -176,8 +176,10 @@ public final class DatadogCoreProvider: FeatureProvider {
     /// The browser's `resolve`, then its tracking hooks:
     /// 1. remove the assignment token from the context;
     /// 2. evaluate with the core, which adds the configuration ID to the flag metadata, under the browser's key;
-    /// 3. send the exposure with the tracker's repeat rule, and put its verdict in the flag metadata;
-    /// 4. send the evaluation event and the RUM flag evaluation, unless the subject opted out of evaluation telemetry.
+    /// 3. send the exposure of each prerequisite on the served path, then the exposure of the flag, with the tracker's
+    ///    repeat rule, and put the verdict of the flag in the flag metadata;
+    /// 4. send the evaluation event of each prerequisite, then of the flag, and the RUM flag evaluation of each prerequisite
+    ///    on the served path, then of the flag, unless the subject opted out of evaluation telemetry.
     ///
     /// The browser's provider completes the exposure decision in a `finally` hook, and its tracking hooks send the events.
     /// Here the resolution does both: flag metadata is a value, so a hook could not change the verdict that later hooks
@@ -192,23 +194,35 @@ public final class DatadogCoreProvider: FeatureProvider {
         let evaluation = evaluator.evaluate(key: key, defaultValue: defaultValue, context: context)
         var flagMetadata = Self.flagMetadata(of: evaluation)
         if let tracker {
-            let tracked = FlagsTracker.Evaluation(
-                key: key,
-                assignment: evaluation.assignment,
-                context: context,
-                configurationID: Self.configurationID(of: evaluation),
-                // The consent of the configuration that the core read, with or without an assignment, as in the browser.
-                observeFullEvaluationData: evaluation.observeFullEvaluationData,
-                errorCode: evaluation.errorCode,
-                evaluatedAt: Date()
-            )
-            let decision = tracker.sendFlagExposure(tracked)
+            // As in the browser, the prerequisites share the configuration, the consent, the context and the date of the flag.
+            let evaluatedAt = Date()
+            func tracked(_ key: String, _ assignment: FlagAssignment?, _ errorCode: String?) -> FlagsTracker.Evaluation {
+                FlagsTracker.Evaluation(
+                    key: key,
+                    assignment: assignment,
+                    context: context,
+                    configurationID: evaluation.configurationID,
+                    // The consent of the configuration that the core read, with or without an assignment.
+                    observeFullEvaluationData: evaluation.observeFullEvaluationData,
+                    errorCode: errorCode,
+                    evaluatedAt: evaluatedAt
+                )
+            }
+            let flag = tracked(key, evaluation.assignment, evaluation.errorCode)
+            let prerequisites = evaluation.dependencies.map { tracked($0.key, $0.assignment, $0.errorCode) }
+            let onServedPath = zip(evaluation.dependencies, prerequisites).filter { $0.0.isPresentInAssignment }.map { $0.1 }
+            for prerequisite in onServedPath {
+                tracker.sendFlagExposure(prerequisite)
+            }
+            let decision = tracker.sendFlagExposure(flag)
             if decision.isExposure {
                 flagMetadata[MetadataKey.exposureCacheHit] = .boolean(decision.isCacheHit)
             }
             if telemetryPolicy.allowsTelemetry(context) {
-                tracker.sendFlagEvaluationEvent(tracked)
-                tracker.sendFlagRUMEvaluation(tracked)
+                prerequisites.forEach(tracker.sendFlagEvaluationEvent)
+                tracker.sendFlagEvaluationEvent(flag)
+                onServedPath.forEach(tracker.sendFlagRUMEvaluation)
+                tracker.sendFlagRUMEvaluation(flag)
             }
         }
         return ProviderEvaluation(
@@ -247,13 +261,6 @@ public final class DatadogCoreProvider: FeatureProvider {
         return flagMetadata
     }
 
-    private static func configurationID<T>(of evaluation: FlagsCoreEvaluator.Evaluation<T>) -> String? {
-        guard case .string(let configurationID)? = evaluation.details.flagMetadata[FlagsCoreEvaluator.configurationIDKey] else {
-            return nil
-        }
-        return configurationID
-    }
-
     private static func providerEvent(_ event: FlagsCoreEvaluator.Event) -> ProviderEvent {
         switch event {
         case .ready: return .ready
@@ -276,6 +283,7 @@ internal struct DatadogCoreProviderMetadata: ProviderMetadata {
 /// The tracker calls of ``DatadogCoreProvider``.
 internal protocol FlagsTracking: AnyObject {
     func loadExposureCache(completion: @escaping () -> Void)
+    @discardableResult
     func sendFlagExposure(_ evaluation: FlagsTracker.Evaluation) -> FlagExposureDecision
     func sendFlagEvaluationEvent(_ evaluation: FlagsTracker.Evaluation)
     func sendFlagRUMEvaluation(_ evaluation: FlagsTracker.Evaluation)
