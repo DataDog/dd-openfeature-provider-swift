@@ -35,10 +35,18 @@ internal enum CoreProviderFixtures {
         return entry
     }
 
+    /// `rulesResponse` with the configuration's `observe_full_evaluation_data` set to `consent`: field 10, a varint.
+    /// A protobuf decoder keeps the last value of a field, so the appended field wins.
+    static func rulesResponse(observeFullEvaluationData consent: Bool) -> String {
+        let body = Data(base64Encoded: rulesResponse) ?? Data()
+        return (body + [0x50, consent ? 1 : 0]).base64EncodedString()
+    }
+
     static func precomputedEntry(
         context: [String: Any] = ["targetingKey": "static-user", "plan": "free"],
         createdAt: String = "2026-07-06T23:01:56.822Z",
-        etag: String? = nil
+        etag: String? = nil,
+        observeFullEvaluationData: Bool? = nil
     ) -> [String: Any] {
         let flag: [String: Any] = [
             "allocationKey": "static-allocation",
@@ -48,8 +56,9 @@ internal enum CoreProviderFixtures {
             "reason": "TARGETING_MATCH",
             "doLog": true,
         ]
-        let response = ["data": ["attributes": ["createdAt": createdAt, "flags": ["static-flag": flag]]]]
-        var entry: [String: Any] = ["response": json(response), "context": context]
+        var attributes: [String: Any] = ["createdAt": createdAt, "flags": ["static-flag": flag]]
+        attributes["observeFullEvaluationData"] = observeFullEvaluationData
+        var entry: [String: Any] = ["response": json(["data": ["attributes": attributes]]), "context": context]
         entry["etag"] = etag
         return entry
     }

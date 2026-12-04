@@ -197,7 +197,8 @@ public final class DatadogCoreProvider: FeatureProvider {
                 assignment: evaluation.assignment,
                 context: context,
                 configurationID: Self.configurationID(of: evaluation),
-                observeFullEvaluationData: evaluation.assignment?.observeFullEvaluationData ?? false,
+                // The consent of the configuration that the core read, with or without an assignment, as in the browser.
+                observeFullEvaluationData: evaluation.observeFullEvaluationData,
                 errorCode: evaluation.errorCode,
                 evaluatedAt: Date()
             )

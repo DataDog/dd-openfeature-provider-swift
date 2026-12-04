@@ -82,6 +82,47 @@ internal struct DatadogCoreProviderTrackingTests {
         #expect(tracker.evaluationEvents.first?.errorCode == "FLAG_NOT_FOUND")
     }
 
+    @Test("sends the configuration's data policy with or without an assignment", arguments: ["precomputed", "rules"])
+    func dataPolicyWithoutAnAssignment(kind: String) async throws {
+        // As in the browser, a missing flag and a type mismatch keep the consent of the configuration that they read.
+        for consent in [true, false] {
+            let tracker = FlagsTrackerMock()
+            let context = kind == "rules" ? rulesUser : staticUser
+            let wire = kind == "rules"
+                ? Fixtures.wire(rules: Fixtures.rulesEntry(response: Fixtures.rulesResponse(observeFullEvaluationData: consent)))
+                : Fixtures.wire(precomputed: Fixtures.precomputedEntry(observeFullEvaluationData: consent))
+            let provider = makeProvider(wire, tracker: tracker)
+            try await provider.initialize(initialContext: context)
+
+            if kind == "rules" {
+                _ = try provider.getBooleanEvaluation(key: "test-flag", defaultValue: false, context: context)
+                _ = try provider.getBooleanEvaluation(key: "missing-flag", defaultValue: false, context: context)
+                _ = try provider.getStringEvaluation(key: "test-flag", defaultValue: "default", context: context)
+            } else {
+                _ = try provider.getStringEvaluation(key: "static-flag", defaultValue: "default", context: context)
+                _ = try provider.getStringEvaluation(key: "missing-flag", defaultValue: "default", context: context)
+                _ = try provider.getBooleanEvaluation(key: "static-flag", defaultValue: false, context: context)
+            }
+
+            #expect(tracker.evaluationEvents.map(\.errorCode) == [nil, "FLAG_NOT_FOUND", "TYPE_MISMATCH"])
+            #expect(tracker.evaluationEvents.map(\.observeFullEvaluationData) == [consent, consent, consent], "consent \(consent)")
+            #expect(tracker.exposures.map(\.observeFullEvaluationData) == [consent, consent, consent], "consent \(consent)")
+        }
+    }
+
+    @Test("sends the protected data policy when no entry serves the context")
+    func dataPolicyWithoutAServingEntry() async throws {
+        let tracker = FlagsTrackerMock()
+        let provider = makeProvider(Fixtures.wire(precomputed: Fixtures.precomputedEntry(observeFullEvaluationData: true)), tracker: tracker)
+        try await provider.initialize(initialContext: staticUser)
+
+        // The precomputed entry was computed for another subject, so no configuration gives the consent, as in the browser.
+        let result = try provider.getStringEvaluation(key: "static-flag", defaultValue: "default", context: Fixtures.context("other-user"))
+
+        #expect(result.errorCode == .invalidContext)
+        #expect(tracker.evaluationEvents.map(\.observeFullEvaluationData) == [false])
+    }
+
     @Test("does not stamp a verdict for an allocation that does not log exposures")
     func noLogIsNotAnExposure() async throws {
         let tracker = FlagsTrackerMock()
