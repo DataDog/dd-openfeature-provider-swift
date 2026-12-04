@@ -1,5 +1,9 @@
 # Unreleased
 
+- [FEATURE] Support subject-authorized assignment downloads through the reserved `dd_assignment_token` evaluation-context attribute and surface subject-authorization evaluation failures as OpenFeature `GENERAL` errors. Native `providerNotReady`, `flagNotFound`, and `typeMismatch` evaluation errors keep their existing evaluation details.
+- [FIXED] Map native invalid-context evaluation errors to OpenFeature `INVALID_CONTEXT` instead of `GENERAL`. OpenFeature 0.3.x still reports `GENERAL` after the failed context update completes.
+- [CHANGED] Require Datadog SDK `>= 3.23.0, < 4.0.0`. Datadog SDK 3.23.0 is the first release with subject authorization.
+- [CHANGED] Require Xcode 26 and a Swift 6.2+ toolchain for Swift Package Manager, as Datadog SDK 3.23.0 does. Minimum platform versions are unchanged. Apps that must build with Xcode 16 must remain on provider `>= 0.3.0, < 0.4.0`.
 - [CHANGED] Drop CocoaPods support. Provider 0.3.0 is the last release published to CocoaPods, because CocoaPods Trunk is now read-only. This matches the Datadog SDK, which no longer publishes to CocoaPods. Install later releases with Swift Package Manager. CocoaPods users can stay on provider 0.3.0; see the [0.3.0 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.3.0/INSTALLATION.md).
 
 # 0.3.0 / 2026-10-08
