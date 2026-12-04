@@ -75,9 +75,9 @@ xcodebuild -scheme DatadogOpenFeatureProvider -destination "generic/platform=wat
 
 `make latest-sdk-compatibility` checks the newest stable Datadog iOS SDK tag allowed by `Package.swift`, independently of the version pinned in `Package.resolved`. It works in a temporary copy and leaves the checkout and lockfile unchanged.
 
-The check explicitly requests that SDK version and verifies the resolved pin, so an incompatible release cannot be hidden by a fallback to an older SDK. It reuses platform compatibility validation, runs provider unit tests, and builds a consumer for iOS, macOS, tvOS, and watchOS at the provider's advertised deployment minimums. The consumer pins the selected SDK exactly. Prerelease tags are excluded; dependency constraints are never widened. CocoaPods remains covered by the existing smoke tests.
+The check explicitly requests that SDK version and verifies the resolved pin, so an incompatible release cannot be hidden by a fallback to an older SDK. It reuses platform compatibility validation, runs provider unit tests, and builds a consumer for iOS, macOS, tvOS, and watchOS at the provider's advertised deployment minimums. The consumer pins the selected SDK exactly. Prerelease tags are excluded; dependency constraints are never widened.
 
-This job requires Xcode 26.0 on a `macos:sequoia-arm64` runner, matching the Datadog iOS SDK 3.19.0 toolchain requirement of Swift 6.2. The mandatory pinned-dependency checks continue to use Xcode 16.2 with Datadog iOS SDK 3.17.0. When running this check locally, select a toolchain that supports the newest allowed SDK; an older toolchain is a failure, not a reason to skip that SDK.
+Every job, including this one, uses Xcode 26.0, matching the Swift 6.2 toolchain requirement of the minimum Datadog iOS SDK, 3.23.0. When running this check locally, select a toolchain that supports the newest allowed SDK; an older toolchain is a failure, not a reason to skip that SDK.
 
 The **Latest SDK Compatibility** GitLab job is temporarily manual and non-blocking while the Sequoia runner is being provisioned. Automated checks against newly released Datadog iOS SDK versions are deferred, including in scheduled pipelines; a successful pipeline does not mean this optional job ran. Once the runner is available and the job has passed, remove its `when: manual` and `allow_failure: true` settings to restore automatic, required coverage. Approval or merge of the runner image PR alone is not sufficient.
 
@@ -111,7 +111,7 @@ make env-check
 The project uses Swift Package Manager with the following dependency strategy:
 
 - **OpenFeature Swift SDK**: Constrained to the supported 0.3.x API and pinned in `Package.resolved`
-- **Datadog SDK**: `>= 3.17.0, < 4.0.0`, requiring iOS 15, tvOS 15, and watchOS 9. SDK 3.17.0 requires Swift tools 6.0; SDK 3.19.0 requires Swift tools 6.2. The toolchain requirement depends on the resolved SDK version.
+- **Datadog SDK**: `>= 3.23.0, < 4.0.0`, requiring iOS 15, tvOS 15, watchOS 9 and Swift tools 6.2. 3.23.0 is the first release that reports evaluation-time privacy consent through `FlagDetails.observeFullEvaluationData`.
 
 ### Updating Dependencies
 
@@ -124,7 +124,6 @@ The project uses Swift Package Manager with the following dependency strategy:
 
 2. **For Datadog SDK**:
    ```bash
-   # Keep Package.swift and the podspec dependency bounds aligned
    # Check deployment targets before widening the supported range
    # Test compatibility with: make platform-compatibility test
    # Update README.md and INSTALLATION.md requirements if needed

@@ -95,6 +95,8 @@ private extension FlagDetails {
         case .providerNotReady: return .providerNotReady
         case .flagNotFound: return .flagNotFound
         case .typeMismatch: return .typeMismatch
+        case .invalidContext: return .invalidContext
+        case .general: return .general
         @unknown default: return .general
         }
     }

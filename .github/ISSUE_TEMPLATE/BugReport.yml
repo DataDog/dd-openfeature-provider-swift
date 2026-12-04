@@ -68,7 +68,7 @@ body:
       label: Integration Methods
       options:
         - SPM
-        - Cocoapods
+        - CocoaPods (provider 0.3.0 or earlier)
         - Carthage
         - XCFramework
         - Source

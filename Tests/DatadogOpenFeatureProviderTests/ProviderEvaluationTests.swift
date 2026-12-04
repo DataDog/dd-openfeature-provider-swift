@@ -294,7 +294,8 @@ internal struct EvaluationPrivacyMetadataTests {
     @Test("Consent and native errors survive every result type", arguments: [false, true])
     func consentAndErrors(consent: Bool) {
         let cases: [(FlagEvaluationError?, ErrorCode?)] = [
-            (nil, nil), (.providerNotReady, .providerNotReady), (.flagNotFound, .flagNotFound), (.typeMismatch, .typeMismatch)
+            (nil, nil), (.providerNotReady, .providerNotReady), (.flagNotFound, .flagNotFound), (.typeMismatch, .typeMismatch),
+            (.invalidContext, .invalidContext), (.general, .general)
         ]
         for (error, code) in cases {
             func details<T: Equatable>(_ value: T) -> FlagDetails<T> {

@@ -1,6 +1,8 @@
 # Unreleased
 
-- [IMPROVEMENT] Preserve native evaluation-time privacy consent in OpenFeature metadata and forward native error codes. Requires the protected native SDK tracked by FFL-3432; publication is blocked until its released dependency minimum is recorded in both package managers.
+- [CHANGED] Drop CocoaPods support. Provider 0.3.0 is the last release published to CocoaPods, because CocoaPods Trunk is now read-only. This matches the Datadog SDK, which no longer publishes to CocoaPods. Install later releases with Swift Package Manager. CocoaPods users can stay on provider 0.3.0; see the [0.3.0 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.3.0/INSTALLATION.md).
+- [CHANGED] Require Datadog SDK 3.23.0 or later. It is the first release that reports evaluation-time privacy consent to adapters, and it requires Swift tools 6.2 (Xcode 26 or later).
+- [IMPROVEMENT] Preserve native evaluation-time privacy consent in OpenFeature metadata as `__dd_observe_full_evaluation_data`, and forward native error codes, including `invalidContext` and `general`.
 
 # 0.3.0 / 2026-10-08
 
