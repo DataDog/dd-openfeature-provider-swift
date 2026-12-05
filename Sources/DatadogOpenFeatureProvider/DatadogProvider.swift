@@ -127,6 +127,7 @@ internal struct DatadogProviderMetadata: ProviderMetadata {
     static let serialID = "__dd_split_serial_id"
     static let targetingRuleKey = "__dd_targeting_rule_key"
     static let exposureCacheHit = "__dd_exposure_cache_hit"
+    static let telemetryErrorCode = "__dd_telemetry_error_code"
     static let valueType = "variationType"
     static let publicHookFeaturePrefix = "__dd_feature."
     static let exposureFeaturePrefix = "__dd_exposure_feature."

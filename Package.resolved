@@ -5,7 +5,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/DataDog/dd-sdk-ios.git",
       "state" : {
-        "revision" : "bb4049a3a00f8d95f324e0ba675ee058da64f0ba"
+        "revision" : "2bb333b5b0fcec10fb123047245e667e1f90fc98"
       }
     },
     {

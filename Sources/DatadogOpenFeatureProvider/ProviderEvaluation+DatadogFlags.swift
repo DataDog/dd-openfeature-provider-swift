@@ -143,7 +143,10 @@ extension FlagDetailsWithExposure {
         metadata[DatadogProviderMetadata.valueType] = telemetry.valueType.map(FlagMetadataValue.string)
         metadata[DatadogProviderMetadata.serialID] = telemetry.serialID.map(FlagMetadataValue.integer)
         metadata[DatadogProviderMetadata.targetingRuleKey] = telemetry.targetingRuleKey.map(FlagMetadataValue.string)
-        metadata[DatadogProviderMetadata.exposureCacheHit] = telemetry.doLog ? .boolean(telemetry.exposureCacheHit) : nil
+        metadata[DatadogProviderMetadata.exposureCacheHit] = telemetry.doLog
+            ? telemetry.exposureCacheHit.map(FlagMetadataValue.boolean)
+            : nil
+        metadata[DatadogProviderMetadata.telemetryErrorCode] = telemetry.telemetryErrorCode.map(FlagMetadataValue.string)
         for (key, value) in telemetry.exposureFeatures {
             metadata[DatadogProviderMetadata.exposureFeaturePrefix + key] = FlagMetadataValue(splitFeature: value)
         }
