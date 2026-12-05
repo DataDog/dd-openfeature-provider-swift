@@ -21,6 +21,10 @@ extension FlagDetails {
             throw OpenFeatureError.invalidContextError
         case nil:
             return
+        @unknown default:
+            // Datadog SDK 3.23.0 adds `.general` (no authorized assignments for the subject).
+            // The provider also builds with 3.22.0, which lacks that case.
+            throw OpenFeatureError.generalError(message: String(describing: error))
         }
     }
 }
