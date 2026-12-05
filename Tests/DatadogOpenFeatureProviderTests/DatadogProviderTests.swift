@@ -108,8 +108,9 @@ internal struct ProviderMetadataTests {
         let provider = DatadogProvider()
         #expect(provider.metadata.name == "datadog")
 
-        let result = try provider.getBooleanEvaluation(key: "test-flag", defaultValue: false, context: nil)
-        #expect(result.value == false)
+        #expect(throws: OpenFeatureError.providerNotReadyError) {
+            try provider.getBooleanEvaluation(key: "test-flag", defaultValue: false, context: nil)
+        }
     }
 
     @Test("Empty metadata in evaluation results")
@@ -213,6 +214,99 @@ internal struct ContextManagementTests {
         // When/Then
         await #expect(throws: FlagsError.self) {
             try await provider.onContextSet(oldContext: oldContext, newContext: newContext)
+        }
+    }
+}
+
+@Suite("DatadogProvider Overlapping Context Updates")
+struct DatadogProviderOverlappingContextTests {
+    /// Starts two context updates and waits until the mock holds both completions.
+    private func startTwoContextUpdates(
+        provider: DatadogProvider,
+        mock: DatadogFlagsClientMock
+    ) async throws -> (older: Task<Void, Error>, newer: Task<Void, Error>) {
+        let older = Task {
+            try await provider.onContextSet(oldContext: nil, newContext: MutableContext(targetingKey: "user-a"))
+        }
+        try await waitForPendingCompletions(mock, count: 1)
+        let newer = Task {
+            try await provider.onContextSet(oldContext: nil, newContext: MutableContext(targetingKey: "user-b"))
+        }
+        try await waitForPendingCompletions(mock, count: 2)
+        return (older, newer)
+    }
+
+    private func waitForPendingCompletions(_ mock: DatadogFlagsClientMock, count: Int) async throws {
+        for _ in 0..<1_000 where mock.pendingCompletions.count < count {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        #expect(mock.pendingCompletions.count == count)
+    }
+
+    @Test("Older invalidResponse after a newer success does not throw")
+    func olderInvalidResponseAfterNewerSuccessDoesNotThrow() async throws {
+        let mock = DatadogFlagsClientMock()
+        mock.holdsSetEvaluationContextCompletions = true
+        let provider = DatadogProvider(flagsClient: mock)
+        let (older, newer) = try await startTwoContextUpdates(provider: provider, mock: mock)
+
+        mock.mockStateManager.simulateStateChange(.ready)
+        mock.pendingCompletions[1](.success(()))
+        try await newer.value
+        mock.pendingCompletions[0](.failure(.invalidResponse))
+
+        try await older.value
+    }
+
+    @Test("Older invalidResponse throws when no newer request succeeded")
+    func olderInvalidResponseWithoutNewerSuccessThrows() async throws {
+        let mock = DatadogFlagsClientMock()
+        mock.holdsSetEvaluationContextCompletions = true
+        let provider = DatadogProvider(flagsClient: mock)
+        let (older, newer) = try await startTwoContextUpdates(provider: provider, mock: mock)
+
+        mock.mockStateManager.simulateStateChange(.ready)
+        mock.pendingCompletions[0](.failure(.invalidResponse))
+
+        await #expect(throws: FlagsError.self) {
+            try await older.value
+        }
+        mock.pendingCompletions[1](.success(()))
+        try await newer.value
+    }
+
+    @Test("Older invalidResponse throws when the client is not ready")
+    func olderInvalidResponseWhenNotReadyThrows() async throws {
+        let mock = DatadogFlagsClientMock()
+        mock.holdsSetEvaluationContextCompletions = true
+        let provider = DatadogProvider(flagsClient: mock)
+        let (older, newer) = try await startTwoContextUpdates(provider: provider, mock: mock)
+
+        mock.mockStateManager.simulateStateChange(.ready)
+        mock.pendingCompletions[1](.success(()))
+        try await newer.value
+        mock.mockStateManager.simulateStateChange(.error)
+        mock.pendingCompletions[0](.failure(.invalidResponse))
+
+        await #expect(throws: FlagsError.self) {
+            try await older.value
+        }
+    }
+
+    @Test("Older non-invalidResponse failure after a newer success throws")
+    func olderOtherFailureAfterNewerSuccessThrows() async throws {
+        let mock = DatadogFlagsClientMock()
+        mock.holdsSetEvaluationContextCompletions = true
+        let provider = DatadogProvider(flagsClient: mock)
+        let (older, newer) = try await startTwoContextUpdates(provider: provider, mock: mock)
+
+        mock.mockStateManager.simulateStateChange(.ready)
+        mock.pendingCompletions[1](.success(()))
+        try await newer.value
+        mock.pendingCompletions[0](.failure(.invalidContext))
+
+        await #expect(throws: FlagsError.self) {
+            try await older.value
         }
     }
 }

@@ -15,12 +15,32 @@ public class DatadogProvider: FeatureProvider {
     public let metadata: ProviderMetadata
 
     private let flagsClient: FlagsClientProtocol
+    private let contextLock = NSLock()
+    private var contextRequestID: UInt64 = 0
+    private var successfulContextRequestID: UInt64 = 0
 
     public init(
         name: String = FlagsClient.defaultName,
         core: DatadogCoreProtocol = CoreRegistry.default
     ) {
         self.flagsClient = FlagsClient.create(name: name, in: core)
+        self.metadata = DatadogProviderMetadata()
+    }
+
+    /// Creates a provider whose native Flags client uses the given configuration.
+    ///
+    /// An existing native client with the same name keeps its original configuration.
+    ///
+    /// - Parameters:
+    ///   - configuration: The configuration for the native Flags client.
+    ///   - name: A unique native client name. Defaults to the default Flags client name.
+    ///   - core: The Datadog SDK core. Defaults to the shared instance.
+    public init(
+        configuration: FlagsClient.Configuration,
+        name: String = FlagsClient.defaultName,
+        core: DatadogCoreProtocol = CoreRegistry.default
+    ) {
+        self.flagsClient = FlagsClient.create(configuration: configuration, name: name, in: core)
         self.metadata = DatadogProviderMetadata()
     }
 
@@ -43,10 +63,17 @@ public class DatadogProvider: FeatureProvider {
     }
 
     private func setEvaluationContextAsync(_ context: FlagsEvaluationContext) async throws {
+        let requestID = contextLock.withLock {
+            contextRequestID += 1
+            return contextRequestID
+        }
         return try await withCheckedThrowingContinuation { [flagsClient] continuation in
             flagsClient.setEvaluationContext(context) { result in
                 switch result {
                 case .success:
+                    self.contextLock.withLock {
+                        self.successfulContextRequestID = max(self.successfulContextRequestID, requestID)
+                    }
                     continuation.resume()
                 case .failure(let error):
                     // Reading `state.currentState` here relies on a load-bearing ordering
@@ -58,11 +85,20 @@ public class DatadogProvider: FeatureProvider {
                     //
                     // This also assumes context-set calls do not overlap: `currentState` is
                     // global to the client, so a concurrent `setEvaluationContext` could leave
-                    // it reflecting the other call's outcome. OpenFeature serializes context
-                    // changes, so this holds in practice.
-                    if flagsClient.state.currentState == .stale {
+                    // it reflecting the other call's outcome. OpenFeature 0.3.1 does not
+                    // serialize context changes: each `setEvaluationContext` call starts its own task.
+                    let state = flagsClient.state.currentState
+                    if state == .stale {
                         // The client fell back to cached flags, so treat the context change as
                         // a success and surface staleness via `observe()` (matches Android).
+                        continuation.resume()
+                    } else if case .invalidResponse = error,
+                              state == .ready,
+                              self.isSuperseded(requestID) {
+                        // The native SDK reports `invalidResponse` for a response that a newer
+                        // request already replaced. A newer context update succeeded and the
+                        // client is still ready, so this older failure must not move the
+                        // OpenFeature provider to `.error`.
                         continuation.resume()
                     } else {
                         continuation.resume(throwing: error)
@@ -72,30 +108,39 @@ public class DatadogProvider: FeatureProvider {
         }
     }
 
+    private func isSuperseded(_ requestID: UInt64) -> Bool {
+        contextLock.withLock { requestID < successfulContextRequestID }
+    }
+
     public func getBooleanEvaluation(key: String, defaultValue: Bool, context: EvaluationContext?) throws -> ProviderEvaluation<Bool> {
         let details = flagsClient.getBooleanDetails(key: key, defaultValue: defaultValue)
+        try details.throwIfError()
         return ProviderEvaluation(details)
     }
 
     public func getStringEvaluation(key: String, defaultValue: String, context: EvaluationContext?) throws -> ProviderEvaluation<String> {
         let details = flagsClient.getStringDetails(key: key, defaultValue: defaultValue)
+        try details.throwIfError()
         return ProviderEvaluation(details)
     }
 
     public func getIntegerEvaluation(key: String, defaultValue: Int64, context: EvaluationContext?) throws -> ProviderEvaluation<Int64> {
         let intValue = Int(defaultValue)
         let details = flagsClient.getIntegerDetails(key: key, defaultValue: intValue)
+        try details.throwIfError()
         return ProviderEvaluation(details)
     }
 
     public func getDoubleEvaluation(key: String, defaultValue: Double, context: EvaluationContext?) throws -> ProviderEvaluation<Double> {
         let details = flagsClient.getDoubleDetails(key: key, defaultValue: defaultValue)
+        try details.throwIfError()
         return ProviderEvaluation(details)
     }
 
     public func getObjectEvaluation(key: String, defaultValue: Value, context: EvaluationContext?) throws -> ProviderEvaluation<Value> {
         let defaultAnyValue = try AnyValue(defaultValue)
         let details = flagsClient.getObjectDetails(key: key, defaultValue: defaultAnyValue)
+        try details.throwIfError()
         return ProviderEvaluation(details)
     }
 }

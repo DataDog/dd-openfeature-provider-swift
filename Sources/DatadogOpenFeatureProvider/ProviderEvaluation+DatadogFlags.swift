@@ -8,6 +8,27 @@ import Foundation
 import DatadogFlags
 import OpenFeature
 
+extension FlagDetails {
+    func throwIfError() throws {
+        switch error {
+        case .providerNotReady:
+            throw OpenFeatureError.providerNotReadyError
+        case .flagNotFound:
+            throw OpenFeatureError.flagNotFoundError(key: key)
+        case .typeMismatch:
+            throw OpenFeatureError.typeMismatchError
+        case .invalidContext:
+            throw OpenFeatureError.invalidContextError
+        case nil:
+            return
+        @unknown default:
+            // Datadog SDK 3.23.0 adds `.general` (no authorized assignments for the subject).
+            // The provider also builds with 3.22.0, which lacks that case.
+            throw OpenFeatureError.generalError(message: String(describing: error))
+        }
+    }
+}
+
 // MARK: - ProviderEvaluation Extensions
 
 extension ProviderEvaluation where T == Bool {
