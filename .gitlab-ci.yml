@@ -13,9 +13,16 @@ variables:
   DEFAULT_IOS_OS: "26.0.1"
   DEFAULT_TVOS_OS: "26.0"
   TART_EXECUTOR_SHELL: "/bin/bash -l"
-  # The Tart VM shell has no UTF-8 locale. CocoaPods and the repo's zsh helpers need one.
+  # The Tart VM shell has no UTF-8 locale. The repo's zsh helpers need one.
   LANG: "en_US.UTF-8"
   LC_ALL: "en_US.UTF-8"
+  # Prefilled variables for running a pipeline manually:
+  # Ref.: https://docs.gitlab.com/ee/ci/pipelines/index.html#prefill-variables-in-manual-pipelines
+  RELEASE_GIT_TAG:
+    description: "If set, runs the test jobs with the release pipeline rules. Jobs run on the selected ref, not on this tag. Nothing is published."
+  RELEASE_DRY_RUN:
+    value: "1"
+    description: "Reserved for release automation. No job reads it yet."
 
 default:
   tags:
@@ -43,7 +50,7 @@ default:
 
 .release-pipeline-job:
   rules: 
-    - if: '$CI_COMMIT_TAG' # Validate release tags without publishing to Trunk.
+    - if: '$CI_COMMIT_TAG || $RELEASE_GIT_TAG'
 
 # ┌──────────────────────────┐
 # │ Environment validation:  │
@@ -56,8 +63,6 @@ ENV check:
     - !reference [.release-pipeline-job, rules]
   script:
     - ./tools/runner-setup.sh --datadog-ci
-    # check-secrets.sh authenticates Vault with AWS credentials, which a Tart VM gets from the IAM proxy.
-    - eval "$(aws configure export-credentials --format env)"
     - make env-check
 
 # ┌──────────────────────────┐
