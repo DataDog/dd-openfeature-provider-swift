@@ -22,6 +22,15 @@ internal class DatadogFlagsClientMock: FlagsClientProtocol {
     var lastSetContext: FlagsEvaluationContext?
     let mockStateManager = MockFlagsStateObservable()
     var setEvaluationContextResult: Result<Void, FlagsError> = .success(())
+    /// When `true`, `setEvaluationContext` stores its completion in `pendingCompletions`
+    /// instead of calling it, so tests can complete overlapping requests in any order.
+    var holdsSetEvaluationContextCompletions = false
+    private let pendingLock = NSLock()
+    private var _pendingCompletions: [(Result<Void, FlagsError>) -> Void] = []
+
+    var pendingCompletions: [(Result<Void, FlagsError>) -> Void] {
+        pendingLock.withLock { _pendingCompletions }
+    }
 
     var state: FlagsStateObservable { mockStateManager }
 
@@ -31,7 +40,11 @@ internal class DatadogFlagsClientMock: FlagsClientProtocol {
 
     func setEvaluationContext(_ context: FlagsEvaluationContext, completion: @escaping (Result<Void, FlagsError>) -> Void) {
         lastSetContext = context
-        completion(setEvaluationContextResult)
+        if holdsSetEvaluationContextCompletions {
+            pendingLock.withLock { _pendingCompletions.append(completion) }
+        } else {
+            completion(setEvaluationContextResult)
+        }
     }
 
     func getDetails<T>(key: String, defaultValue: T) -> FlagDetails<T> where T: Equatable, T: FlagValue {

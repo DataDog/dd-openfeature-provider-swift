@@ -15,6 +15,9 @@ public class DatadogProvider: FeatureProvider {
     public let metadata: ProviderMetadata
 
     private let flagsClient: FlagsClientProtocol
+    private let contextLock = NSLock()
+    private var contextRequestID: UInt64 = 0
+    private var successfulContextRequestID: UInt64 = 0
 
     public init(
         name: String = FlagsClient.defaultName,
@@ -60,10 +63,17 @@ public class DatadogProvider: FeatureProvider {
     }
 
     private func setEvaluationContextAsync(_ context: FlagsEvaluationContext) async throws {
+        let requestID = contextLock.withLock {
+            contextRequestID += 1
+            return contextRequestID
+        }
         return try await withCheckedThrowingContinuation { [flagsClient] continuation in
             flagsClient.setEvaluationContext(context) { result in
                 switch result {
                 case .success:
+                    self.contextLock.withLock {
+                        self.successfulContextRequestID = max(self.successfulContextRequestID, requestID)
+                    }
                     continuation.resume()
                 case .failure(let error):
                     // Reading `state.currentState` here relies on a load-bearing ordering
@@ -77,9 +87,18 @@ public class DatadogProvider: FeatureProvider {
                     // global to the client, so a concurrent `setEvaluationContext` could leave
                     // it reflecting the other call's outcome. OpenFeature 0.3.1 does not
                     // serialize context changes: each `setEvaluationContext` call starts its own task.
-                    if flagsClient.state.currentState == .stale {
+                    let state = flagsClient.state.currentState
+                    if state == .stale {
                         // The client fell back to cached flags, so treat the context change as
                         // a success and surface staleness via `observe()` (matches Android).
+                        continuation.resume()
+                    } else if case .invalidResponse = error,
+                              state == .ready,
+                              self.isSuperseded(requestID) {
+                        // The native SDK reports `invalidResponse` for a response that a newer
+                        // request already replaced. A newer context update succeeded and the
+                        // client is still ready, so this older failure must not move the
+                        // OpenFeature provider to `.error`.
                         continuation.resume()
                     } else {
                         continuation.resume(throwing: error)
@@ -87,6 +106,10 @@ public class DatadogProvider: FeatureProvider {
                 }
             }
         }
+    }
+
+    private func isSuperseded(_ requestID: UInt64) -> Bool {
+        contextLock.withLock { requestID < successfulContextRequestID }
     }
 
     public func getBooleanEvaluation(key: String, defaultValue: Bool, context: EvaluationContext?) throws -> ProviderEvaluation<Bool> {
