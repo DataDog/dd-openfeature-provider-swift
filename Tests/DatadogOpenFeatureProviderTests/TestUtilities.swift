@@ -5,6 +5,7 @@
  */
 
 import Foundation
+@_spi(Internal)
 import DatadogFlags
 @testable import DatadogOpenFeatureProvider
 
@@ -70,6 +71,74 @@ internal class DatadogFlagsClientMock: FlagsClientProtocol {
         default:
             return nil
         }
+    }
+}
+
+internal final class TelemetryFlagsClientMock: DatadogFlagsClientMock, FlagsClientInternal, @unchecked Sendable {
+    private let lock = NSLock()
+    var evaluationError: FlagEvaluationError?
+    var serialID: Int64 = 1
+    var evaluationsPolicy = "FULL"
+    var publicExposureEligible = true
+    var exposureCacheHit = false
+    var lifecycle: [String] = []
+    private(set) var observations: [(FlagEvaluationObservation, FlagsEvaluationContext)] = []
+    private(set) var emittedTelemetryMetadata: [String: AnyValue] = [:]
+
+    func resolveDetails<T>(
+        key: String,
+        defaultValue: T
+    ) -> FlagDetailsWithExposure<T>? where T: Equatable, T: FlagValue {
+        var details = getDetails(key: key, defaultValue: defaultValue)
+        details.error = evaluationError
+        let telemetry = FlagEvaluationTelemetry(
+            evaluatedAtMs: 1,
+            evaluationsPolicy: evaluationsPolicy,
+            exposuresPolicy: "FULL",
+            observeFullEvaluationData: evaluationsPolicy == "FULL",
+            valueType: valueType(of: details.value),
+            doLog: evaluationError == nil,
+            exposureCacheHit: exposureCacheHit,
+            serialID: serialID,
+            targetingRuleKey: nil,
+            exposureFeatures: ["exposure": .string("value")],
+            evaluationFeatures: ["evaluation": .string("value")]
+        )
+        emittedTelemetryMetadata = telemetry.flagMetadata
+        return FlagDetailsWithExposure(
+            details: details,
+            exposure: FlagExposureDecision(
+                isExposure: evaluationError == nil && publicExposureEligible,
+                isCacheHit: exposureCacheHit,
+                targetingKey: "user-1",
+                features: ["hook": .string("value")]
+            ),
+            telemetry: telemetry
+        )
+    }
+
+    private func valueType<T>(of value: T) -> String? {
+        switch value {
+        case is Bool: return "boolean"
+        case is String: return "string"
+        case is Int: return "integer"
+        case is Double: return "double"
+        case is AnyValue: return "object"
+        default: return nil
+        }
+    }
+
+    func observeEvaluation(_ evaluation: FlagEvaluationObservation, context: FlagsEvaluationContext) {
+        lock.lock()
+        defer { lock.unlock() }
+        lifecycle.append("datadog-finally")
+        observations.append((evaluation, context))
+    }
+
+    func record(_ event: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        lifecycle.append(event)
     }
 }
 

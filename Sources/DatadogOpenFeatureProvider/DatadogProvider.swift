@@ -7,11 +7,12 @@
 import Foundation
 import OpenFeature
 import Combine
+@_spi(Internal)
 import DatadogFlags
 import DatadogInternal
 
 public class DatadogProvider: FeatureProvider {
-    public let hooks: [any Hook] = []
+    public let hooks: [any Hook]
     public let metadata: ProviderMetadata
 
     private let flagsClient: FlagsClientProtocol
@@ -22,12 +23,14 @@ public class DatadogProvider: FeatureProvider {
     ) {
         self.flagsClient = FlagsClient.create(name: name, in: core)
         self.metadata = DatadogProviderMetadata()
+        self.hooks = [DatadogTelemetryHook(flagsClient: flagsClient)]
     }
 
     /// Internal initializer for testing purposes only
     internal init(flagsClient: FlagsClientProtocol) {
         self.flagsClient = flagsClient
         self.metadata = DatadogProviderMetadata()
+        self.hooks = [DatadogTelemetryHook(flagsClient: flagsClient)]
     }
 
     public func initialize(initialContext: EvaluationContext?) async throws {
@@ -73,35 +76,63 @@ public class DatadogProvider: FeatureProvider {
     }
 
     public func getBooleanEvaluation(key: String, defaultValue: Bool, context: EvaluationContext?) throws -> ProviderEvaluation<Bool> {
-        let details = flagsClient.getBooleanDetails(key: key, defaultValue: defaultValue)
-        return ProviderEvaluation(details)
+        ProviderEvaluation(evaluate(key: key, defaultValue: defaultValue))
     }
 
     public func getStringEvaluation(key: String, defaultValue: String, context: EvaluationContext?) throws -> ProviderEvaluation<String> {
-        let details = flagsClient.getStringDetails(key: key, defaultValue: defaultValue)
-        return ProviderEvaluation(details)
+        ProviderEvaluation(evaluate(key: key, defaultValue: defaultValue))
     }
 
     public func getIntegerEvaluation(key: String, defaultValue: Int64, context: EvaluationContext?) throws -> ProviderEvaluation<Int64> {
         let intValue = Int(defaultValue)
-        let details = flagsClient.getIntegerDetails(key: key, defaultValue: intValue)
-        return ProviderEvaluation(details)
+        return ProviderEvaluation(evaluate(key: key, defaultValue: intValue))
     }
 
     public func getDoubleEvaluation(key: String, defaultValue: Double, context: EvaluationContext?) throws -> ProviderEvaluation<Double> {
-        let details = flagsClient.getDoubleDetails(key: key, defaultValue: defaultValue)
-        return ProviderEvaluation(details)
+        ProviderEvaluation(evaluate(key: key, defaultValue: defaultValue))
     }
 
     public func getObjectEvaluation(key: String, defaultValue: Value, context: EvaluationContext?) throws -> ProviderEvaluation<Value> {
         let defaultAnyValue = try AnyValue(defaultValue)
-        let details = flagsClient.getObjectDetails(key: key, defaultValue: defaultAnyValue)
-        return ProviderEvaluation(details)
+        return ProviderEvaluation(evaluate(key: key, defaultValue: defaultAnyValue))
+    }
+
+    /// Resolves through the native SPI without observation. The provider-owned final hook observes exactly once.
+    private func evaluate<T>(
+        key: String,
+        defaultValue: T
+    ) -> FlagDetailsWithExposure<T> where T: Equatable, T: FlagValue {
+        guard let result = (flagsClient as? FlagsClientInternal)?.resolveDetails(
+            key: key,
+            defaultValue: defaultValue
+        ) else {
+            return FlagDetailsWithExposure(
+                details: flagsClient.getDetails(key: key, defaultValue: defaultValue),
+                exposure: FlagExposureDecision(
+                    isExposure: false,
+                    isCacheHit: false,
+                    targetingKey: nil,
+                    features: [:]
+                )
+            )
+        }
+        return result
     }
 }
 
 internal struct DatadogProviderMetadata: ProviderMetadata {
-    let name: String? = "datadog"
+    static let providerName = "datadog"
+    static let allocationKey = "allocationKey"
+    static let doLog = "__dd_do_log"
+    static let serialID = "__dd_split_serial_id"
+    static let targetingRuleKey = "__dd_targeting_rule_key"
+    static let exposureCacheHit = "__dd_exposure_cache_hit"
+    static let valueType = "variationType"
+    static let publicHookFeaturePrefix = "__dd_feature."
+    static let exposureFeaturePrefix = "__dd_exposure_feature."
+    static let evaluationFeaturePrefix = "__dd_evaluation_feature."
+
+    let name: String? = Self.providerName
 }
 
 extension DatadogProvider: EventPublisher {

@@ -24,4 +24,11 @@ extension FlagsEvaluationContext {
 
         self.init(targetingKey: targetingKey, attributes: attributes)
     }
+
+    /// Captures the usable evaluation-time context for telemetry even when OpenFeature carries a value,
+    /// such as `Date`, that Datadog flag evaluation does not support.
+    init(telemetryContext context: EvaluationContext) {
+        let attributes = context.asMap().compactMapValues { try? AnyValue($0) }
+        self.init(targetingKey: context.getTargetingKey(), attributes: attributes)
+    }
 }

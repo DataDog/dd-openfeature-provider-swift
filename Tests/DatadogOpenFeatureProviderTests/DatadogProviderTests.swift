@@ -7,14 +7,230 @@
 import Testing
 import Foundation
 import OpenFeature
-import DatadogFlags
 import DatadogInternal
+@_spi(Internal)
+import DatadogFlags
 @testable import DatadogOpenFeatureProvider
+
+private final class RecordingApplicationHook: Hook {
+    typealias HookValue = Bool
+
+    private let record: (String) -> Void
+
+    init(record: @escaping (String) -> Void) {
+        self.record = record
+    }
+
+    func supportsFlagValueType(flagValueType: FlagValueType) -> Bool { true }
+
+    func after<Value>(ctx: HookContext<Value>, details: FlagEvaluationDetails<Value>, hints: [String: Any]) {
+        record("application-after")
+    }
+}
+
+private final class UnsupportedAttributeApplicationHook: Hook {
+    typealias HookValue = Bool
+
+    func supportsFlagValueType(flagValueType: FlagValueType) -> Bool { true }
+
+    func before<Value>(ctx: HookContext<Value>, hints: [String: Any]) {
+        (ctx.ctx as? MutableContext)?.add(
+            key: "unsupported-date",
+            value: .date(Date(timeIntervalSince1970: 1_609_459_200))
+        )
+    }
+}
 
 // MARK: - DatadogProvider Integration Tests
 
-@Suite("DatadogProvider Flag Evaluation")
+@Suite("DatadogProvider Flag Evaluation", .serialized)
 internal struct FlagEvaluationTests {
+    @Test("Serial metadata preserves integers and rejects invalid doubles")
+    func serialMetadataValidation() {
+        let key = DatadogProviderMetadata.serialID
+        let largeSerialID: Int64 = 9_007_199_254_740_993
+
+        #expect([key: FlagMetadataValue.integer(largeSerialID)].number(key) == largeSerialID)
+        #expect([key: FlagMetadataValue.double(7)].number(key) == 7)
+        #expect([key: FlagMetadataValue.double(7.5)].number(key) == nil)
+        #expect([key: FlagMetadataValue.double(.infinity)].number(key) == nil)
+        #expect([key: FlagMetadataValue.double(.nan)].number(key) == nil)
+    }
+
+    @Test("The Datadog final hook observes after application after hooks")
+    func finalHookRunsAfterApplicationAfterHook() async throws {
+        let mockFlagsClient = TelemetryFlagsClientMock()
+        mockFlagsClient.serialID = 9_007_199_254_740_993
+        mockFlagsClient.setupFlag(key: "test-flag", value: .bool(true), variant: "on", reason: "TARGETING_MATCH")
+        let provider = DatadogProvider(flagsClient: mockFlagsClient)
+        await OpenFeatureAPI.shared.setProviderAndWait(
+            provider: provider,
+            initialContext: MutableContext(targetingKey: "user-1")
+        )
+        defer { OpenFeatureAPI.shared.clearProvider() }
+        let client = OpenFeatureAPI.shared.getClient(name: UUID().uuidString, version: nil)
+        client.addHooks(RecordingApplicationHook(record: mockFlagsClient.record))
+
+        let result = client.getBooleanDetails(key: "test-flag", defaultValue: false)
+
+        #expect(result.value == true)
+        #expect(mockFlagsClient.lifecycle == ["application-after", "datadog-finally"])
+        let observation = try #require(mockFlagsClient.observations.first?.0)
+        #expect(observation.value == .bool(true))
+        #expect(observation.errorCode == nil)
+        #expect(observation.doLog)
+        #expect(observation.exposureCacheHit == false)
+        #expect(observation.telemetryTargetingKey == "user-1")
+        #expect(observation.serialID == 9_007_199_254_740_993)
+        #expect(observation.flagMetadata["__dd_feature.hook"] == .string("value"))
+        #expect(observation.flagMetadata["__dd_exposure_feature.exposure"] == .string("value"))
+        #expect(observation.flagMetadata["__dd_evaluation_feature.evaluation"] == .string("value"))
+    }
+
+    @Test("The Datadog final hook observes every supported value type exactly once")
+    func finalHookObservesEveryValueType() async throws {
+        let mockFlagsClient = TelemetryFlagsClientMock()
+        let largeInteger = 9_007_199_254_740_993
+        let object = AnyValue.dictionary([
+            "nested": .array([.int(1), .string("two")])
+        ])
+        mockFlagsClient.setupFlag(key: "string", value: .string("value"))
+        mockFlagsClient.setupFlag(key: "integer", value: .int(largeInteger))
+        mockFlagsClient.setupFlag(key: "double", value: .double(3.25))
+        mockFlagsClient.setupFlag(key: "object", value: object)
+        let provider = DatadogProvider(flagsClient: mockFlagsClient)
+        await OpenFeatureAPI.shared.setProviderAndWait(
+            provider: provider,
+            initialContext: MutableContext(targetingKey: "user-1")
+        )
+        defer { OpenFeatureAPI.shared.clearProvider() }
+        let client = OpenFeatureAPI.shared.getClient(name: UUID().uuidString, version: nil)
+
+        _ = client.getStringDetails(key: "string", defaultValue: "default")
+        _ = client.getIntegerDetails(key: "integer", defaultValue: 0)
+        _ = client.getDoubleDetails(key: "double", defaultValue: 0)
+        _ = client.getObjectDetails(key: "object", defaultValue: .structure([:]))
+
+        #expect(mockFlagsClient.observations.count == 4)
+        let observations = mockFlagsClient.observations.map(\.0)
+        #expect(observations[0].value == .string("value"))
+        #expect(observations[0].valueType == "string")
+        #expect(observations[1].value == .int(largeInteger))
+        #expect(observations[1].valueType == "integer")
+        #expect(observations[2].value == .double(3.25))
+        #expect(observations[2].valueType == "double")
+        #expect(observations[3].value == object)
+        #expect(observations[3].valueType == "object")
+    }
+
+    @Test("The Datadog final hook preserves usable context when an attribute is unsupported")
+    func finalHookPreservesUsableContextAroundUnsupportedAttribute() async throws {
+        let mockFlagsClient = TelemetryFlagsClientMock()
+        mockFlagsClient.setupFlag(key: "test-flag", value: .bool(true), variant: "on", reason: "TARGETING_MATCH")
+        let provider = DatadogProvider(flagsClient: mockFlagsClient)
+        await OpenFeatureAPI.shared.setProviderAndWait(
+            provider: provider,
+            initialContext: MutableContext(
+                targetingKey: "user-1",
+                structure: MutableStructure(attributes: [
+                    "plan": .string("paid"),
+                ])
+            )
+        )
+        defer { OpenFeatureAPI.shared.clearProvider() }
+        let client = OpenFeatureAPI.shared.getClient(name: UUID().uuidString, version: nil)
+        client.addHooks(UnsupportedAttributeApplicationHook())
+
+        let details = client.getBooleanDetails(key: "test-flag", defaultValue: false)
+
+        #expect(details.value)
+        #expect(details.errorCode == nil)
+        #expect(mockFlagsClient.observations.first?.0.doLog == true)
+        let observedContext = try #require(mockFlagsClient.observations.first?.1)
+        #expect(observedContext.targetingKey == "user-1")
+        #expect(observedContext.attributes == ["plan": .string("paid")])
+    }
+
+    @Test("The Datadog final hook preserves every evaluation policy")
+    func finalHookPreservesEvaluationPolicy() async throws {
+        for policy in ["NONE", "ANONYMOUS", "PSEUDONYMOUS", "FULL"] {
+            let mockFlagsClient = TelemetryFlagsClientMock()
+            mockFlagsClient.evaluationsPolicy = policy
+            mockFlagsClient.setupFlag(
+                key: "test-flag",
+                value: .bool(true),
+                variant: "on",
+                reason: "TARGETING_MATCH"
+            )
+            let provider = DatadogProvider(flagsClient: mockFlagsClient)
+            await OpenFeatureAPI.shared.setProviderAndWait(
+                provider: provider,
+                initialContext: MutableContext(targetingKey: "user-1")
+            )
+            defer { OpenFeatureAPI.shared.clearProvider() }
+            let client = OpenFeatureAPI.shared.getClient(name: UUID().uuidString, version: nil)
+
+            let result = client.getBooleanDetails(key: "test-flag", defaultValue: false)
+
+            #expect(result.value == true)
+            let observation = try #require(mockFlagsClient.observations.first?.0)
+            for (key, value) in mockFlagsClient.emittedTelemetryMetadata {
+                #expect(observation.flagMetadata[key] == value, "\(policy): \(key)")
+            }
+        }
+    }
+
+    @Test("The Datadog final hook preserves the raw cache verdict when the public exposure is filtered")
+    func finalHookPreservesRawCacheVerdict() async throws {
+        let mockFlagsClient = TelemetryFlagsClientMock()
+        mockFlagsClient.publicExposureEligible = false
+        mockFlagsClient.exposureCacheHit = true
+        mockFlagsClient.setupFlag(
+            key: "test-flag",
+            value: .bool(true),
+            variant: "on",
+            reason: "TARGETING_MATCH"
+        )
+        let provider = DatadogProvider(flagsClient: mockFlagsClient)
+        await OpenFeatureAPI.shared.setProviderAndWait(
+            provider: provider,
+            initialContext: MutableContext(targetingKey: "user-1")
+        )
+        defer { OpenFeatureAPI.shared.clearProvider() }
+        let client = OpenFeatureAPI.shared.getClient(name: UUID().uuidString, version: nil)
+
+        _ = client.getBooleanDetails(key: "test-flag", defaultValue: false)
+
+        let observation = try #require(mockFlagsClient.observations.first?.0)
+        #expect(observation.doLog)
+        #expect(observation.exposureCacheHit == true)
+    }
+
+    @Test("The Datadog final hook observes the effective provider error and default")
+    func finalHookObservesEffectiveErrorAndDefault() async throws {
+        let mockFlagsClient = TelemetryFlagsClientMock()
+        mockFlagsClient.evaluationError = .flagNotFound
+        let provider = DatadogProvider(flagsClient: mockFlagsClient)
+        await OpenFeatureAPI.shared.setProviderAndWait(
+            provider: provider,
+            initialContext: MutableContext(targetingKey: "user-1")
+        )
+        defer { OpenFeatureAPI.shared.clearProvider() }
+        let client = OpenFeatureAPI.shared.getClient(name: UUID().uuidString, version: nil)
+
+        let result = client.getBooleanDetails(key: "missing", defaultValue: false)
+
+        #expect(result.value == false)
+        #expect(result.reason == Reason.error.rawValue)
+        #expect(result.errorCode == .flagNotFound)
+        let observation = try #require(mockFlagsClient.observations.first?.0)
+        #expect(observation.value == .bool(false))
+        #expect(observation.reason == Reason.error.rawValue)
+        #expect(observation.errorCode == "FLAG_NOT_FOUND")
+        #expect(!observation.doLog)
+        #expect(observation.exposureCacheHit == nil)
+    }
+
     @Test("Boolean flag evaluation")
     func booleanEvaluation() async throws {
         // Given
