@@ -268,6 +268,38 @@ internal struct ContextManagementTests {
     }
 }
 
+@Suite("DatadogProvider through OpenFeatureAPI")
+internal struct OpenFeatureAPITests {
+    // Pins the OpenFeature 0.3.x behavior that the README and CHANGELOG describe, so an
+    // OpenFeature upgrade that changes it fails here.
+    @Test("Evaluations after a rejected context update return OpenFeature's own GENERAL error")
+    func evaluationAfterRejectedContextUpdate() async throws {
+        // Given
+        let mockFlagsClient = DatadogFlagsClientMock()
+        mockFlagsClient.setupFlag(key: "flag", value: AnyValue.bool(true), variant: "on", reason: "targeting_match")
+        let api = OpenFeatureAPI()
+        await api.setProviderAndWait(
+            provider: DatadogProvider(flagsClient: mockFlagsClient),
+            initialContext: MutableContext(targetingKey: "user123")
+        )
+        #expect(api.getProviderStatus() == .ready)
+
+        // When
+        mockFlagsClient.setEvaluationContextResult = .failure(.assignmentAuthorizationFailed)
+        mockFlagsClient.mockStateManager.simulateStateChange(.error)
+        await api.setEvaluationContextAndWait(evaluationContext: MutableContext(targetingKey: "user456"))
+
+        // Then
+        #expect(api.getProviderStatus() == .error)
+        let client = OpenFeatureClient(openFeatureApi: api, name: nil, version: nil)
+        let details: FlagEvaluationDetails<Bool> = client.getDetails(key: "flag", defaultValue: false)
+        #expect(details.value == false)
+        #expect(details.errorCode == .general)
+        #expect(details.errorMessage == "General error: unknown")
+        #expect(details.reason == Reason.error.rawValue)
+    }
+}
+
 @Suite("DatadogProvider State Events")
 internal struct StateEventTests {
     @Test("observe() emits .ready when state transitions to ready")

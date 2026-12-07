@@ -93,13 +93,18 @@ private extension FlagDetails {
             return nil
         }
         switch error {
-        case .providerNotReady, .flagNotFound, .typeMismatch:
-            // Preserve this provider's existing evaluation details for these errors.
-            return nil
+        case .providerNotReady:
+            return .providerNotReadyError
+        case .flagNotFound:
+            return .flagNotFoundError(key: key)
+        case .typeMismatch:
+            return .typeMismatchError
         case .invalidContext:
             return .invalidContextError
         case .general:
-            return .generalError(message: "Flag assignments are unavailable for the current subject.")
+            return .generalError(
+                message: "Flag assignments are not available for the current subject. The download can be in progress, rejected, or failed."
+            )
         @unknown default:
             // Later native SDKs in the supported range can add cases.
             return .generalError(message: "Flag evaluation failed.")
