@@ -61,6 +61,8 @@ internal struct FlagEvaluationTests {
     func finalHookRunsAfterApplicationAfterHook() async throws {
         let mockFlagsClient = TelemetryFlagsClientMock()
         mockFlagsClient.serialID = 9_007_199_254_740_993
+        let parentEnvelope = #"{"v":1,"p":[{"k":"parent","v":true,"t":"boolean","r":"TARGETING_MATCH","l":true,"p":true,"c":false}]}"#
+        mockFlagsClient.extendedEvaluationDetails = parentEnvelope
         mockFlagsClient.setupFlag(key: "test-flag", value: .bool(true), variant: "on", reason: "TARGETING_MATCH")
         let provider = DatadogProvider(flagsClient: mockFlagsClient)
         await OpenFeatureAPI.shared.setProviderAndWait(
@@ -85,6 +87,27 @@ internal struct FlagEvaluationTests {
         #expect(observation.flagMetadata["__dd_feature.hook"] == .string("value"))
         #expect(observation.flagMetadata["__dd_exposure_feature.exposure"] == .string("value"))
         #expect(observation.flagMetadata["__dd_evaluation_feature.evaluation"] == .string("value"))
+        #expect(observation.flagMetadata["__dd_extended_evaluation_details"] == .string(parentEnvelope))
+    }
+
+    @Test("The Datadog final hook preserves a telemetry-specific error without changing the public error")
+    func finalHookPreservesTelemetryError() async throws {
+        let mockFlagsClient = TelemetryFlagsClientMock()
+        mockFlagsClient.evaluationError = .general
+        mockFlagsClient.telemetryErrorCode = "PARSE_ERROR"
+        let provider = DatadogProvider(flagsClient: mockFlagsClient)
+        await OpenFeatureAPI.shared.setProviderAndWait(
+            provider: provider,
+            initialContext: MutableContext(targetingKey: "user-1")
+        )
+        defer { OpenFeatureAPI.shared.clearProvider() }
+        let client = OpenFeatureAPI.shared.getClient(name: UUID().uuidString, version: nil)
+
+        let result = client.getBooleanDetails(key: "invalid-dependent-graph", defaultValue: false)
+
+        #expect(result.errorCode == .general)
+        let observation = try #require(mockFlagsClient.observations.first?.0)
+        #expect(observation.errorCode == "PARSE_ERROR")
     }
 
     @Test("The Datadog final hook observes every supported value type exactly once")
@@ -204,6 +227,38 @@ internal struct FlagEvaluationTests {
         let observation = try #require(mockFlagsClient.observations.first?.0)
         #expect(observation.doLog)
         #expect(observation.exposureCacheHit == true)
+    }
+
+    @Test("The provider preserves absent, miss, and hit cache verdicts")
+    func providerPreservesTriStateCacheVerdict() async throws {
+        for verdict in [Bool?.none, false, true] {
+            do {
+                defer { OpenFeatureAPI.shared.clearProvider() }
+                let mockFlagsClient = TelemetryFlagsClientMock()
+                mockFlagsClient.exposureCacheHit = verdict
+                mockFlagsClient.setupFlag(
+                    key: "test-flag",
+                    value: .bool(true),
+                    variant: "on",
+                    reason: "TARGETING_MATCH"
+                )
+                let provider = DatadogProvider(flagsClient: mockFlagsClient)
+                await OpenFeatureAPI.shared.setProviderAndWait(
+                    provider: provider,
+                    initialContext: MutableContext(targetingKey: "user-1")
+                )
+                let client = OpenFeatureAPI.shared.getClient(name: UUID().uuidString, version: nil)
+
+                let result = client.getBooleanDetails(key: "test-flag", defaultValue: false)
+
+                #expect(
+                    result.flagMetadata[DatadogProviderMetadata.exposureCacheHit]
+                        == verdict.map(FlagMetadataValue.boolean)
+                )
+                let observation = try #require(mockFlagsClient.observations.first?.0)
+                #expect(observation.exposureCacheHit == verdict)
+            }
+        }
     }
 
     @Test("The Datadog final hook observes the effective provider error and default")
