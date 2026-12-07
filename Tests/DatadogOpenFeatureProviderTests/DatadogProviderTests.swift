@@ -79,6 +79,7 @@ internal struct FlagEvaluationTests {
         #expect(observation.value == .bool(true))
         #expect(observation.errorCode == nil)
         #expect(observation.doLog)
+        #expect(observation.exposureCacheHit == false)
         #expect(observation.telemetryTargetingKey == "user-1")
         #expect(observation.serialID == 9_007_199_254_740_993)
         #expect(observation.flagMetadata["__dd_feature.hook"] == .string("value"))
