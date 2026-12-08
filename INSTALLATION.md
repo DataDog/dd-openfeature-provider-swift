@@ -2,20 +2,22 @@
 
 This guide covers how to install the Datadog OpenFeature Provider in your iOS, macOS, tvOS, or watchOS project.
 
-The requirements and installation examples below apply to provider 0.4.0 installed with Swift Package Manager. For CocoaPods, see [CocoaPods](#cocoapods). For older OS targets, use the [0.2.2 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.2.2/INSTALLATION.md).
+The requirements and installation examples below apply to the upcoming 0.4.0 release, installed with Swift Package Manager. Until it is published, use the [0.3.0 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.3.0/INSTALLATION.md). For CocoaPods, see [CocoaPods](#cocoapods). For older OS targets, use the [0.2.2 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.2.2/INSTALLATION.md).
 
 ## Requirements
 
-- **Xcode 26+ / Swift 6.2+ toolchain** (the provider continues to use Swift 5 language mode)
+- **Xcode 26.0+ / Swift 6.2+ toolchain** for Swift Package Manager, required by Datadog SDK 3.23.0 (the provider continues to use Swift 5 language mode)
 - **Platform Support:**
   - **Swift Package Manager**: iOS 15.0+, macOS 12.6+, watchOS 9.0+, tvOS 15.0+
 - **Dependencies:**
-  - Datadog SDK: `>= 3.22.0, < 4.0.0`
+  - Datadog SDK: `>= 3.23.0, < 4.0.0`
   - OpenFeature Swift SDK: 0.3.1
 
-If your app also declares the Datadog SDK directly, its dependency requirement must overlap `>= 3.22.0, < 4.0.0`.
+If your app also declares the Datadog SDK directly, its dependency requirement must overlap `>= 3.23.0, < 4.0.0`.
 
-Applications that need Xcode 16 must remain on provider `>= 0.3.0, < 0.4.0` and explicitly select Datadog SDK 3.17.0 or 3.18.0. Provider 0.4.0 requires Xcode 26 or later.
+### Xcode 16
+
+Datadog SDK 3.19.0 and later require Swift tools 6.2 (Xcode 26 or later) for Swift Package Manager. Apps that must build with Xcode 16 and Swift 6.0 must stay on provider `>= 0.3.0, < 0.4.0` and select Datadog SDK `>= 3.17.0, < 3.19.0`, for example `.package(url: "https://github.com/DataDog/dd-sdk-ios.git", exact: "3.17.0")`. Provider 0.3.x does not support subject authorization.
 
 ### Older OS Targets
 

@@ -1,12 +1,15 @@
 # Unreleased
 
+- [FEATURE] Support subject-authorized assignment downloads through the reserved `dd_assignment_token` evaluation-context attribute and surface subject-authorization evaluation failures as OpenFeature `GENERAL` errors.
+- [CHANGED] Map native `providerNotReady`, `flagNotFound`, and `typeMismatch` evaluation errors to OpenFeature `PROVIDER_NOT_READY`, `FLAG_NOT_FOUND`, and `TYPE_MISMATCH`, with reason `error` and an error message. These evaluations previously returned no error code and kept the native reason.
+- [CHANGED] Map native invalid-context evaluation errors to OpenFeature `INVALID_CONTEXT` instead of `GENERAL`. Through `OpenFeatureAPI` 0.3.x, callers get `INVALID_CONTEXT` only from evaluations that reach the provider before the failed context update completes. After that, OpenFeature returns its own `GENERAL` error.
+- [CHANGED] Require Datadog SDK `>= 3.23.0, < 4.0.0`. Datadog SDK 3.23.0 is the first release with subject authorization.
+- [CHANGED] Require Xcode 26 and a Swift 6.2+ toolchain for Swift Package Manager, as Datadog SDK 3.23.0 does. Minimum platform versions are unchanged. Apps that must build with Xcode 16 must remain on provider `>= 0.3.0, < 0.4.0`.
 - [CHANGED] Drop CocoaPods support. Provider 0.3.0 is the last release published to CocoaPods, because CocoaPods Trunk is now read-only. This matches the Datadog SDK, which no longer publishes to CocoaPods. Install later releases with Swift Package Manager. CocoaPods users can stay on provider 0.3.0; see the [0.3.0 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.3.0/INSTALLATION.md).
 - [FEATURE] Add `DatadogProvider(configuration:name:core:)` to configure the native Flags client, including per-subject evaluation telemetry opt-out. Flag evaluation and experiment exposures are preserved.
 - [FEATURE] Support the native SDK's experimentation opt-out modes through provider configuration and flag selection through `Flags.Configuration`.
 - [FIXED] Translate native evaluation errors from direct provider calls into OpenFeature errors, including invalid experimentation context and missing flags.
 - [FIXED] Keep the provider ready when an older context update fails with `invalidResponse` after a newer update succeeded.
-- [FIXED] Build with Datadog SDK 3.23.0, which adds the `general` evaluation error. Translate it into an OpenFeature general error.
-- [CHANGED] Require Datadog SDK `>= 3.22.0, < 4.0.0` and Xcode 26 / Swift 6.2 or later. Applications using Xcode 16 must remain on provider 0.3.x with a compatible native SDK. Swift language mode and minimum OS versions are unchanged.
 
 # 0.3.0 / 2026-10-08
 

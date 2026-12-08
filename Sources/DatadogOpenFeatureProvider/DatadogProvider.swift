@@ -79,14 +79,17 @@ public class DatadogProvider: FeatureProvider {
                     // Reading `state.currentState` here relies on a load-bearing ordering
                     // guarantee: upstream `FlagsRepository.setEvaluationContext` updates the
                     // state (to `.stale` or `.error`) *before* invoking this failure
-                    // completion. Verified against dd-sdk-ios 3.11.0. A refactor on either side
+                    // completion. Verified against dd-sdk-ios 3.11.0 and, for subject-authorization
+                    // rejections, 3.23.0. A refactor on either side
                     // that reorders the state update relative to the callback would silently
                     // break this check.
                     //
                     // This also assumes context-set calls do not overlap: `currentState` is
                     // global to the client, so a concurrent `setEvaluationContext` could leave
-                    // it reflecting the other call's outcome. OpenFeature 0.3.1 does not
-                    // serialize context changes: each `setEvaluationContext` call starts its own task.
+                    // it reflecting the other call's outcome. OpenFeature 0.3.x does not
+                    // serialize context changes (each update runs in its own `Task`), so
+                    // overlapping updates can read each other's outcome here. The superseded
+                    // `invalidResponse` branch below handles one such case. Tracked in FFL-3904.
                     let state = flagsClient.state.currentState
                     if state == .stale {
                         // The client fell back to cached flags, so treat the context change as

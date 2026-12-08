@@ -77,7 +77,7 @@ xcodebuild -scheme DatadogOpenFeatureProvider -destination "generic/platform=wat
 
 The check explicitly requests that SDK version and verifies the resolved pin, so an incompatible release cannot be hidden by a fallback to an older SDK. It reuses platform compatibility validation, runs provider unit tests, and builds a consumer for iOS, macOS, tvOS, and watchOS at the provider's advertised deployment minimums. The consumer pins the selected SDK exactly. Prerelease tags are excluded; dependency constraints are never widened.
 
-CI runs this job and the pinned-dependency checks on the `macos:tart` runner. The Tart VM image has Xcode 26.0 (`DEFAULT_XCODE` in `.gitlab-ci.yml`). The pinned Datadog iOS SDK 3.22.0 requires Swift 6.2. When running this check locally, select a toolchain that supports the newest allowed SDK; an older toolchain is a failure, not a reason to skip that SDK.
+CI runs this job and the pinned-dependency checks on the `macos:tart` runner. The Tart VM image has Xcode 26.0 (`DEFAULT_XCODE` in `.gitlab-ci.yml`). Xcode 26.0 matches the Datadog iOS SDK 3.19.0 toolchain requirement of Swift 6.2. The pinned-dependency checks use Datadog iOS SDK 3.23.0. When running this check locally, select a toolchain that supports the newest allowed SDK; an older toolchain is a failure, not a reason to skip that SDK.
 
 The **Latest SDK Compatibility** GitLab job runs automatically and is required. It uses the same pipeline rules as the other test jobs. A failure blocks the pipeline.
 
@@ -111,7 +111,7 @@ make env-check
 The project uses Swift Package Manager with the following dependency strategy:
 
 - **OpenFeature Swift SDK**: Constrained to the supported 0.3.x API and pinned in `Package.resolved`
-- **Datadog SDK**: `>= 3.22.0, < 4.0.0`, requiring iOS 15, tvOS 15, and watchOS 9. The minimum SDK requires Swift tools 6.2 (Xcode 26). Future SDK releases may require a newer toolchain.
+- **Datadog SDK**: `>= 3.23.0, < 4.0.0`, the first release with subject authorization, requiring iOS 15, tvOS 15, watchOS 9, and Swift tools 6.2.
 
 ### Updating Dependencies
 
