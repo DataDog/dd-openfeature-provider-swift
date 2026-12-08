@@ -77,13 +77,13 @@ xcodebuild -scheme DatadogOpenFeatureProvider -destination "generic/platform=wat
 
 The check explicitly requests that SDK version and verifies the resolved pin, so an incompatible release cannot be hidden by a fallback to an older SDK. It reuses platform compatibility validation, runs provider unit tests, and builds a consumer for iOS, macOS, tvOS, and watchOS at the provider's advertised deployment minimums. The consumer pins the selected SDK exactly. Prerelease tags are excluded; dependency constraints are never widened.
 
-This job and the mandatory pinned-dependency checks require Xcode 26.0 on a `macos:sequoia-arm64` runner. The pinned Datadog iOS SDK 3.22.0 requires Swift 6.2. When running this check locally, select a toolchain that supports the newest allowed SDK; an older toolchain is a failure, not a reason to skip that SDK.
+CI runs this job and the pinned-dependency checks on the `macos:tart` runner. The Tart VM image has Xcode 26.0 (`DEFAULT_XCODE` in `.gitlab-ci.yml`). The pinned Datadog iOS SDK 3.22.0 requires Swift 6.2. When running this check locally, select a toolchain that supports the newest allowed SDK; an older toolchain is a failure, not a reason to skip that SDK.
 
-The **Latest SDK Compatibility** GitLab job is temporarily manual and non-blocking while the Sequoia runner is being provisioned. Automated checks against newly released Datadog iOS SDK versions are deferred, including in scheduled pipelines; a successful pipeline does not mean this optional job ran. Once the runner is available and the job has passed, remove its `when: manual` and `allow_failure: true` settings to restore automatic, required coverage. Approval or merge of the runner image PR alone is not sufficient.
+The **Latest SDK Compatibility** GitLab job runs automatically and is required. It uses the same pipeline rules as the other test jobs. A failure blocks the pipeline.
 
 Run `make test-compatibility-tools` for offline regression tests, or `python3 -B tools/test-latest-sdk-compatibility.py --check-only` for dependency resolution and platform validation without builds. `--repository-root PATH` can check a different provider checkout or extracted release for regression investigations.
 
-The job is included in regular provider pipelines and supports scheduled pipelines, but currently requires a manual start in either case. After automatic execution is restored, a maintainer must create a [GitLab pipeline schedule](https://docs.gitlab.com/ci/pipelines/schedules/) targeting `develop` (and `main` once it contains the job) to detect Datadog iOS SDK releases without a provider commit. The schedule is configured in GitLab, not created by this PR. These pipelines also run the normal checks. No cross-repository release trigger is configured.
+The job runs in regular provider pipelines and in scheduled pipelines. To detect Datadog iOS SDK releases without a provider commit, a maintainer must create a [GitLab pipeline schedule](https://docs.gitlab.com/ci/pipelines/schedules/) that targets `develop` (and `main` once it contains the job). The schedule is configured in GitLab, not in this repository. Scheduled pipelines also run the normal checks. No cross-repository release trigger is configured.
 
 ## Code Quality
 
