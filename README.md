@@ -61,10 +61,10 @@ import DatadogCore
 import DatadogFlags
 
 // 1. Initialize Datadog SDK and enable flags
-let config = Datadog.Configuration.builderUsing(
+let config = Datadog.Configuration(
     clientToken: "YOUR_CLIENT_TOKEN",
-    environment: "production"
-).build()
+    env: "production"
+)
 
 Datadog.initialize(with: config, trackingConsent: .granted)
 
@@ -82,6 +82,75 @@ await OpenFeatureAPI.shared.setProviderAndWait(provider: provider, initialContex
 let client = OpenFeatureAPI.shared.getClient()
 let flagValue = client.getBooleanValue(key: "my-feature-flag", defaultValue: false)
 ```
+
+### Evaluation telemetry control
+
+Provider 0.4.0 uses `FlagsClient.Configuration`, which Datadog SDK 3.22.0 added. For runtime validation, see [Native SDK validation](Tests/LocalRuntime/README.md).
+
+Enable the control when creating the provider:
+
+```swift
+let provider = DatadogProvider(configuration: .init(enableEvaluationTelemetryOptOutParameter: true))
+let context = MutableContext(
+    targetingKey: "user123",
+    structure: MutableStructure(attributes: [
+        "dd_evaluation_telemetry_opt_out": .boolean(true)
+    ])
+)
+await OpenFeatureAPI.shared.setProviderAndWait(provider: provider, initialContext: context)
+```
+
+The original `DatadogProvider(name:core:)` initializer leaves the control disabled. When enabled, evaluation telemetry is suppressed until the initial cached policy is known or an explicit context is supplied. After that, only typed boolean `true` opts a subject out of new evaluation events, counts, and automatic RUM flag annotations. Missing, false, null, strings, numbers, and other types do not opt a subject out.
+
+Update the context through `OpenFeatureAPI.setEvaluationContextAndWait(evaluationContext:)`. The attribute remains available in assignment requests, stored context, and exposure attributes. Applications can use it in targeting rules. Changes use the normal assignment refresh and exposure deduplication behavior. Telemetry is suppressed while either the latest requested subject or the subject whose assignments are loaded has opted out. Each subject's latest requested value decides for that subject.
+
+Telemetry suppression does not change flag evaluation, exposure logging, unrelated telemetry, or customer hooks. A targeting rule can change an assignment when the attribute changes. Each named client keeps its own configuration. Reusing a name keeps its original configuration. The control does not remove previously recorded events or RUM annotations.
+
+Exposure events can still contain subject data. This control does not replace SDK tracking consent.
+
+### Flag selection
+
+Configure flag selection when enabling the native Flags feature, before creating a provider:
+
+```swift
+Flags.enable(with: .init(
+    flagSelection: .init(tags: ["mobile"], keyPatterns: ["checkout-*"])
+))
+let provider = DatadogProvider()
+```
+
+The selection applies to every native client in the same Datadog core. A flag matches any supplied tag or key pattern.
+Key patterns match the whole key, and `*` matches any sequence of characters.
+The selection is fixed when Flags is enabled. An unsupported or invalid selection can load all flags.
+See the [native SDK selection rules](https://github.com/DataDog/dd-sdk-ios/blob/3.22.0/DatadogFlags/Sources/Flags.swift) for limits and fallback behavior.
+
+### Experimentation opt-out
+
+After enabling Flags, configure the provider with a native experimentation opt-out mode:
+
+```swift
+let provider = DatadogProvider(configuration: .init(
+    experimentationOptOutMode: .immediate
+))
+let context = MutableContext(
+    targetingKey: "user123",
+    structure: MutableStructure(attributes: [
+        "dd_experimentation_opt_out_at": .string("2026-11-12T12:00:00Z")
+    ])
+)
+await OpenFeatureAPI.shared.setProviderAndWait(provider: provider, initialContext: context)
+```
+
+The default mode, `.disabled`, ignores the attribute. `.immediate` excludes experiment allocations for a valid timestamp, including a future timestamp.
+`.futureExperimentsOnly` retains experiments activated before the timestamp. It excludes experiments with equal, later, or unknown activation times.
+Ordinary feature allocations remain available. Experimentation opt-out does not enable evaluation telemetry suppression.
+
+Supply a timestamp string in the [native SDK's supported format](https://github.com/DataDog/dd-sdk-ios/blob/3.22.0/DatadogFlags/Sources/Models/FlagsEvaluationContext.swift).
+In an enabled mode, malformed timestamps fail context initialization or refresh without sending an assignment request.
+Direct provider evaluation methods translate native errors, including `.invalidContext`, into OpenFeature errors.
+OpenFeature 0.3.x handles a failed context initialization or refresh by setting the provider status to `.error`.
+Subsequent OpenFeature client evaluations return the application default with `.general`, without calling the provider's evaluation methods.
+Reusing a named native client retains its original mode and configuration.
 
 ### Subject authorization for assignment downloads
 

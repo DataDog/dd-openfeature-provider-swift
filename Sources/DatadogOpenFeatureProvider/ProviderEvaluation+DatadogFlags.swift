@@ -8,6 +8,14 @@ import Foundation
 import DatadogFlags
 import OpenFeature
 
+extension FlagDetails {
+    func throwIfError() throws {
+        if let error = openFeatureError {
+            throw error
+        }
+    }
+}
+
 // MARK: - ProviderEvaluation Extensions
 
 extension ProviderEvaluation where T == Bool {
