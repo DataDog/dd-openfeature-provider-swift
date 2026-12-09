@@ -5,6 +5,7 @@
  */
 
 import Foundation
+@_spi(Internal)
 import DatadogFlags
 import OpenFeature
 
@@ -16,7 +17,7 @@ extension ProviderEvaluation where T == Bool {
         let error = details.openFeatureError
         self.init(
             value: details.value,
-            flagMetadata: details.allocationKey.map { ["allocationKey": FlagMetadataValue.string($0)] } ?? [:],
+            flagMetadata: details.providerMetadata,
             variant: details.variant,
             reason: error == nil ? details.reason : Reason.error.rawValue,
             errorCode: error?.errorCode(),
@@ -31,7 +32,7 @@ extension ProviderEvaluation where T == String {
         let error = details.openFeatureError
         self.init(
             value: details.value,
-            flagMetadata: details.allocationKey.map { ["allocationKey": FlagMetadataValue.string($0)] } ?? [:],
+            flagMetadata: details.providerMetadata,
             variant: details.variant,
             reason: error == nil ? details.reason : Reason.error.rawValue,
             errorCode: error?.errorCode(),
@@ -46,7 +47,7 @@ extension ProviderEvaluation where T == Double {
         let error = details.openFeatureError
         self.init(
             value: details.value,
-            flagMetadata: details.allocationKey.map { ["allocationKey": FlagMetadataValue.string($0)] } ?? [:],
+            flagMetadata: details.providerMetadata,
             variant: details.variant,
             reason: error == nil ? details.reason : Reason.error.rawValue,
             errorCode: error?.errorCode(),
@@ -62,7 +63,7 @@ extension ProviderEvaluation where T == Int64 {
         let error = details.openFeatureError
         self.init(
             value: Int64(details.value),
-            flagMetadata: details.allocationKey.map { ["allocationKey": FlagMetadataValue.string($0)] } ?? [:],
+            flagMetadata: details.providerMetadata,
             variant: details.variant,
             reason: error == nil ? details.reason : Reason.error.rawValue,
             errorCode: error?.errorCode(),
@@ -78,7 +79,7 @@ extension ProviderEvaluation where T == Value {
         let error = details.openFeatureError
         self.init(
             value: Value(details.value),
-            flagMetadata: details.allocationKey.map { ["allocationKey": FlagMetadataValue.string($0)] } ?? [:],
+            flagMetadata: details.providerMetadata,
             variant: details.variant,
             reason: error == nil ? details.reason : Reason.error.rawValue,
             errorCode: error?.errorCode(),
@@ -88,6 +89,14 @@ extension ProviderEvaluation where T == Value {
 }
 
 private extension FlagDetails {
+    var providerMetadata: [String: FlagMetadataValue] {
+        var metadata: [String: FlagMetadataValue] = [
+            "__dd_observe_full_evaluation_data": .boolean(observeFullEvaluationData)
+        ]
+        if let allocationKey { metadata["allocationKey"] = .string(allocationKey) }
+        return metadata
+    }
+
     var openFeatureError: OpenFeatureError? {
         guard let error else {
             return nil

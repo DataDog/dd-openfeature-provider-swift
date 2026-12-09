@@ -6,6 +6,7 @@
 - [CHANGED] Require Datadog SDK `>= 3.23.0, < 4.0.0`. Datadog SDK 3.23.0 is the first release with subject authorization.
 - [CHANGED] Require Xcode 26 and a Swift 6.2+ toolchain for Swift Package Manager, as Datadog SDK 3.23.0 does. Minimum platform versions are unchanged. Apps that must build with Xcode 16 must remain on provider `>= 0.3.0, < 0.4.0`.
 - [CHANGED] Drop CocoaPods support. Provider 0.3.0 is the last release published to CocoaPods, because CocoaPods Trunk is now read-only. This matches the Datadog SDK, which no longer publishes to CocoaPods. Install later releases with Swift Package Manager. CocoaPods users can stay on provider 0.3.0; see the [0.3.0 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.3.0/INSTALLATION.md).
+- [IMPROVEMENT] Preserve native evaluation-time privacy consent in OpenFeature metadata as `__dd_observe_full_evaluation_data`, so flag-evaluation telemetry follows the configuration's `observeFullEvaluationData` setting.
 
 # 0.3.0 / 2026-10-08
 
