@@ -172,6 +172,28 @@ internal struct ContextManagementTests {
         try await provider.initialize(initialContext: context)
     }
 
+    @Test("Initialization and context updates pass opaque credentials to the native SDK and support removal")
+    func assignmentTokenContextUpdates() async throws {
+        let mockFlagsClient = DatadogFlagsClientMock()
+        let provider = DatadogProvider(flagsClient: mockFlagsClient)
+        let first = MutableContext(
+            targetingKey: "subject",
+            structure: MutableStructure(attributes: ["dd_assignment_token": .string("first-token")])
+        )
+        try await provider.initialize(initialContext: first)
+        #expect(mockFlagsClient.lastSetContext?.attributes["dd_assignment_token"] == .string("first-token"))
+
+        let replacement = MutableContext(
+            targetingKey: "subject",
+            structure: MutableStructure(attributes: ["dd_assignment_token": .string("replacement-token")])
+        )
+        try await provider.onContextSet(oldContext: first, newContext: replacement)
+        #expect(mockFlagsClient.lastSetContext?.attributes["dd_assignment_token"] == .string("replacement-token"))
+
+        try await provider.onContextSet(oldContext: replacement, newContext: MutableContext(targetingKey: "subject"))
+        #expect(mockFlagsClient.lastSetContext?.attributes["dd_assignment_token"] == nil)
+    }
+
     @Test("Initialize throws when state is error")
     func initializeThrowsWhenError() async throws {
         // Given
@@ -184,6 +206,35 @@ internal struct ContextManagementTests {
         // When/Then
         await #expect(throws: FlagsError.self) {
             try await provider.initialize(initialContext: context)
+        }
+    }
+
+    @Test("onContextSet accepts a same-subject stale fallback after an authorization rejection")
+    func onContextSetDoesNotThrowForAuthorizationFallback() async throws {
+        let mockFlagsClient = DatadogFlagsClientMock()
+        mockFlagsClient.setEvaluationContextResult = .failure(.assignmentAuthorizationFailed)
+        mockFlagsClient.mockStateManager.simulateStateChange(.stale)
+        let provider = DatadogProvider(flagsClient: mockFlagsClient)
+
+        try await provider.onContextSet(oldContext: nil, newContext: MutableContext(targetingKey: "user123"))
+    }
+
+    @Test("onContextSet throws an authorization rejection without an eligible fallback")
+    func onContextSetThrowsAuthorizationRejection() async throws {
+        let mockFlagsClient = DatadogFlagsClientMock()
+        mockFlagsClient.setEvaluationContextResult = .failure(.assignmentAuthorizationFailed)
+        mockFlagsClient.mockStateManager.simulateStateChange(.error)
+        let provider = DatadogProvider(flagsClient: mockFlagsClient)
+
+        var thrownError: Error?
+        do {
+            try await provider.onContextSet(oldContext: nil, newContext: MutableContext(targetingKey: "user123"))
+        } catch {
+            thrownError = error
+        }
+        guard let flagsError = thrownError as? FlagsError, case .assignmentAuthorizationFailed = flagsError else {
+            Issue.record("Expected an authorization rejection, got \(String(describing: thrownError))")
+            return
         }
     }
 
@@ -215,6 +266,38 @@ internal struct ContextManagementTests {
         await #expect(throws: FlagsError.self) {
             try await provider.onContextSet(oldContext: oldContext, newContext: newContext)
         }
+    }
+}
+
+@Suite("DatadogProvider through OpenFeatureAPI")
+internal struct OpenFeatureAPITests {
+    // Pins the OpenFeature 0.3.x behavior that the README and CHANGELOG describe, so an
+    // OpenFeature upgrade that changes it fails here.
+    @Test("Evaluations after a rejected context update return OpenFeature's own GENERAL error")
+    func evaluationAfterRejectedContextUpdate() async throws {
+        // Given
+        let mockFlagsClient = DatadogFlagsClientMock()
+        mockFlagsClient.setupFlag(key: "flag", value: AnyValue.bool(true), variant: "on", reason: "targeting_match")
+        let api = OpenFeatureAPI()
+        await api.setProviderAndWait(
+            provider: DatadogProvider(flagsClient: mockFlagsClient),
+            initialContext: MutableContext(targetingKey: "user123")
+        )
+        #expect(api.getProviderStatus() == .ready)
+
+        // When
+        mockFlagsClient.setEvaluationContextResult = .failure(.assignmentAuthorizationFailed)
+        mockFlagsClient.mockStateManager.simulateStateChange(.error)
+        await api.setEvaluationContextAndWait(evaluationContext: MutableContext(targetingKey: "user456"))
+
+        // Then
+        #expect(api.getProviderStatus() == .error)
+        let client = OpenFeatureClient(openFeatureApi: api, name: nil, version: nil)
+        let details: FlagEvaluationDetails<Bool> = client.getDetails(key: "flag", defaultValue: false)
+        #expect(details.value == false)
+        #expect(details.errorCode == .general)
+        #expect(details.errorMessage == "General error: unknown")
+        #expect(details.reason == Reason.error.rawValue)
     }
 }
 

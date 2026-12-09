@@ -2,11 +2,11 @@
 
 This guide covers how to install the Datadog OpenFeature Provider in your iOS, macOS, tvOS, or watchOS project.
 
-The requirements and installation examples below apply to provider releases after 0.3.0, installed with Swift Package Manager. For CocoaPods, see [CocoaPods](#cocoapods). For older OS targets, use the [0.2.2 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.2.2/INSTALLATION.md).
+The requirements and installation examples below apply to the upcoming 0.4.0 release, installed with Swift Package Manager. Until it is published, use the [0.3.0 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.3.0/INSTALLATION.md). For CocoaPods, see [CocoaPods](#cocoapods). For older OS targets, use the [0.2.2 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.2.2/INSTALLATION.md).
 
 ## Requirements
 
-- **Xcode 26.0+ / Swift 6.2+ toolchain**, required by Datadog SDK 3.23.0 (the provider continues to use Swift 5 language mode)
+- **Xcode 26.0+ / Swift 6.2+ toolchain** for Swift Package Manager, required by Datadog SDK 3.23.0 (the provider continues to use Swift 5 language mode)
 - **Platform Support:**
   - **Swift Package Manager**: iOS 15.0+, macOS 12.6+, watchOS 9.0+, tvOS 15.0+
 - **Dependencies:**
@@ -15,7 +15,9 @@ The requirements and installation examples below apply to provider releases afte
 
 If your app also declares the Datadog SDK directly, its dependency requirement must overlap `>= 3.23.0, < 4.0.0`.
 
-Datadog SDK 3.23.0 is the first release that reports evaluation-time privacy consent to the provider, and it requires Swift tools 6.2 (Xcode 26 or later). To keep using Xcode 16 with Swift 6.0, stay on provider 0.3.0 with Datadog SDK 3.17.0, for example `.package(url: "https://github.com/DataDog/dd-sdk-ios.git", exact: "3.17.0")`; see the [0.3.0 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.3.0/INSTALLATION.md).
+### Xcode 16
+
+Datadog SDK 3.19.0 and later require Swift tools 6.2 (Xcode 26 or later) for Swift Package Manager. Apps that must build with Xcode 16 and Swift 6.0 must stay on provider `>= 0.3.0, < 0.4.0` and select Datadog SDK `>= 3.17.0, < 3.19.0`, for example `.package(url: "https://github.com/DataDog/dd-sdk-ios.git", exact: "3.17.0")`. Provider 0.3.x does not support subject authorization.
 
 ### Older OS Targets
 
@@ -37,14 +39,14 @@ Add this package to your `Package.swift` file:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Datadog/dd-openfeature-provider-swift.git", "0.3.0"..<"0.4.0")
+    .package(url: "https://github.com/Datadog/dd-openfeature-provider-swift.git", "0.4.0"..<"0.5.0")
 ]
 ```
 
 **Via Xcode:**
 1. **File** → **Add Package Dependencies**
 2. Enter: `https://github.com/Datadog/dd-openfeature-provider-swift.git`
-3. Choose a version range of `0.3.0..<0.4.0`.
+3. Choose a version range of `0.4.0..<0.5.0`.
 
 ### CocoaPods
 
