@@ -13,12 +13,14 @@ import OpenFeature
 extension ProviderEvaluation where T == Bool {
     /// Creates ProviderEvaluation<Bool> from DatadogFlags FlagDetails<Bool>
     init(_ details: FlagDetails<Bool>) {
+        let error = details.openFeatureError
         self.init(
             value: details.value,
             flagMetadata: details.providerMetadata,
             variant: details.variant,
-            reason: details.error == nil ? details.reason : Reason.error.rawValue,
-            errorCode: details.openFeatureErrorCode
+            reason: error == nil ? details.reason : Reason.error.rawValue,
+            errorCode: error?.errorCode(),
+            errorMessage: error?.description
         )
     }
 }
@@ -26,12 +28,14 @@ extension ProviderEvaluation where T == Bool {
 extension ProviderEvaluation where T == String {
     /// Creates ProviderEvaluation<String> from DatadogFlags FlagDetails<String>
     init(_ details: FlagDetails<String>) {
+        let error = details.openFeatureError
         self.init(
             value: details.value,
             flagMetadata: details.providerMetadata,
             variant: details.variant,
-            reason: details.error == nil ? details.reason : Reason.error.rawValue,
-            errorCode: details.openFeatureErrorCode
+            reason: error == nil ? details.reason : Reason.error.rawValue,
+            errorCode: error?.errorCode(),
+            errorMessage: error?.description
         )
     }
 }
@@ -39,12 +43,14 @@ extension ProviderEvaluation where T == String {
 extension ProviderEvaluation where T == Double {
     /// Creates ProviderEvaluation<Double> from DatadogFlags FlagDetails<Double>
     init(_ details: FlagDetails<Double>) {
+        let error = details.openFeatureError
         self.init(
             value: details.value,
             flagMetadata: details.providerMetadata,
             variant: details.variant,
-            reason: details.error == nil ? details.reason : Reason.error.rawValue,
-            errorCode: details.openFeatureErrorCode
+            reason: error == nil ? details.reason : Reason.error.rawValue,
+            errorCode: error?.errorCode(),
+            errorMessage: error?.description
         )
     }
 }
@@ -53,12 +59,14 @@ extension ProviderEvaluation where T == Int64 {
     /// Specialized initializer for Int64 evaluations that handles Int->Int64 conversion
     /// from DatadogFlags FlagDetails<Int> to ProviderEvaluation<Int64>
     init(_ details: FlagDetails<Int>) {
+        let error = details.openFeatureError
         self.init(
             value: Int64(details.value),
             flagMetadata: details.providerMetadata,
             variant: details.variant,
-            reason: details.error == nil ? details.reason : Reason.error.rawValue,
-            errorCode: details.openFeatureErrorCode
+            reason: error == nil ? details.reason : Reason.error.rawValue,
+            errorCode: error?.errorCode(),
+            errorMessage: error?.description
         )
     }
 }
@@ -67,27 +75,19 @@ extension ProviderEvaluation where T == Value {
     /// Specialized initializer for Value evaluations that handles AnyValue->Value conversion
     /// from DatadogFlags FlagDetails<AnyValue> to ProviderEvaluation<Value>
     init(_ details: FlagDetails<AnyValue>) {
+        let error = details.openFeatureError
         self.init(
             value: Value(details.value),
             flagMetadata: details.providerMetadata,
             variant: details.variant,
-            reason: details.error == nil ? details.reason : Reason.error.rawValue,
-            errorCode: details.openFeatureErrorCode
+            reason: error == nil ? details.reason : Reason.error.rawValue,
+            errorCode: error?.errorCode(),
+            errorMessage: error?.description
         )
     }
 }
 
 extension FlagDetails {
-    var openFeatureErrorCode: ErrorCode? {
-        switch error {
-        case nil: return nil
-        case .providerNotReady: return .providerNotReady
-        case .flagNotFound: return .flagNotFound
-        case .typeMismatch: return .typeMismatch
-        case .invalidContext: return .invalidContext
-        }
-    }
-
     /// The allocation key and the split features for customer code (`__dd_feature.<key>`).
     var providerMetadata: [String: FlagMetadataValue] {
         var metadata = flagMetadata.compactMapValues(FlagMetadataValue.init(splitFeature:))
@@ -95,5 +95,30 @@ extension FlagDetails {
             metadata[DatadogProviderMetadata.allocationKey] = .string(allocationKey)
         }
         return metadata
+    }
+}
+
+private extension FlagDetails {
+    var openFeatureError: OpenFeatureError? {
+        guard let error else {
+            return nil
+        }
+        switch error {
+        case .providerNotReady:
+            return .providerNotReadyError
+        case .flagNotFound:
+            return .flagNotFoundError(key: key)
+        case .typeMismatch:
+            return .typeMismatchError
+        case .invalidContext:
+            return .invalidContextError
+        case .general:
+            return .generalError(
+                message: "Flag assignments are not available for the current subject. The download can be in progress, rejected, or failed."
+            )
+        @unknown default:
+            // Later native SDKs in the supported range can add cases.
+            return .generalError(message: "Flag evaluation failed.")
+        }
     }
 }

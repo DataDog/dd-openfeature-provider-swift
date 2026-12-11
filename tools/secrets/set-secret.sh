@@ -106,6 +106,10 @@ set_secret_value() {
 }
 
 list_secrets
+if (( ${#DD_OPENFEATURE_SECRETS} == 0 )); then
+    echo_warn "No secrets are defined in 'tools/secrets/config.sh'."
+    exit 0
+fi
 select_secret
 select_input_method
 set_secret_value

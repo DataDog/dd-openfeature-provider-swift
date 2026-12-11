@@ -1,6 +1,6 @@
 all: env-check repo-setup templates
 .PHONY: env-check lint license-check platform-compatibility latest-sdk-compatibility test-compatibility-tools templates clean test spm-build set-ci-secret help \
-		smoke-test smoke-test-ios smoke-test-ios-all release-publish-podspecs bump
+		smoke-test smoke-test-ios smoke-test-ios-all bump
 
 REPO_ROOT := $(PWD)
 include tools/utils/common.mk
@@ -57,7 +57,7 @@ spm-build:
 
 clean:
 	@$(ECHO_TITLE) "make clean"
-	./tools/clean.sh --derived-data --pods --xcconfigs
+	./tools/clean.sh --derived-data --xcconfigs
 
 # Set or update CI secrets
 set-ci-secret:
@@ -84,25 +84,10 @@ smoke-test-ios:
 # Run all smoke tests using iOS Simulator
 smoke-test-ios-all:
 	@$(MAKE) smoke-test-ios TEST_DIRECTORY="SmokeTests/spm"
-	@$(MAKE) smoke-test-ios TEST_DIRECTORY="SmokeTests/cocoapods"
-
-# ┌──────────────┐
-# │ SDK release: │
-# └──────────────┘
-
-# Publish Cocoapods podspecs to trunk
-release-publish-podspecs:
-	@$(call require_param,ARTIFACTS_PATH)
-	@:$(eval DRY_RUN ?= 1)
-	@$(ECHO_TITLE) "make release-publish-podspecs ARTIFACTS_PATH='$(ARTIFACTS_PATH)' DRY_RUN='$(DRY_RUN)'"
-	DRY_RUN=$(DRY_RUN) ./tools/release/publish-podspec.sh \
-		--artifacts-path "$(ARTIFACTS_PATH)" \
-		--podspec-name "DatadogOpenFeatureProvider.podspec"
 
 bump:
 	@read -p "Enter version number: " version;  \
 	echo "// GENERATED FILE: Do not edit directly\n\ninternal let __sdkVersion = \"$$version\"" > Sources/DatadogOpenFeatureProvider/Versioning.swift; \
-	./tools/podspec_bump_version.sh $$version; \
 	git add . ; \
 	git commit -m "Bumped version to $$version"; \
 	echo Bumped version to $$version
@@ -119,11 +104,10 @@ help:
 	@echo "  templates        - Install Xcode file templates"
 	@echo "  test             - Run Swift tests"
 	@echo "  spm-build        - Build with Swift Package Manager"
-	@echo "  clean            - Clean build artifacts, pods, and xcconfigs"
+	@echo "  clean            - Clean build artifacts and xcconfigs"
 	@echo "  set-ci-secret    - Set or update CI secrets"
 	@echo "  smoke-test       - Run smoke tests for specified directory and platform"
 	@echo "  smoke-test-ios   - Run smoke tests for specified directory using iOS Simulator"
-	@echo "  smoke-test-ios-all - Run all smoke tests (SPM + CocoaPods) using iOS Simulator"
-	@echo "  release-publish-podspecs - Publish podspecs to CocoaPods trunk"
+	@echo "  smoke-test-ios-all - Run all smoke tests using iOS Simulator"
 	@echo "  bump             - Bump version and create commit"
 	@echo "  help             - Show this help message"
