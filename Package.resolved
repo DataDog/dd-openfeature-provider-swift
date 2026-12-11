@@ -6,7 +6,7 @@
       "location" : "https://github.com/DataDog/dd-sdk-ios.git",
       "state" : {
         "branch" : "david.ioinovitch/FFL-3700/core-provider-spi",
-        "revision" : "f33927bf3a25d5e4b9a850a2b22d0de863869bcb"
+        "revision" : "642a94a9cbc5d62cb0c16716abaf1ace223909fe"
       }
     },
     {
