@@ -101,20 +101,20 @@ public class DatadogProvider: FeatureProvider {
         guard let result = (flagsClient as? FlagsClientInternal)?.getDetailsWithExposure(key: key, defaultValue: defaultValue) else {
             return flagsClient.getDetails(key: key, defaultValue: defaultValue)
         }
-        ExposureDecisionStore.record(.init(
-            flagKey: key,
-            variant: result.details.variant,
-            allocationKey: result.details.allocationKey,
-            targetingKey: result.exposure.targetingKey,
-            decision: result.exposure
-        ))
-        return result.details
+        var details = result.details
+        if result.exposure.isExposure || !result.exposure.features.isEmpty {
+            let id = ExposureDecisionStore.record(result.exposure)
+            details.flagMetadata[DatadogProviderMetadata.decisionID] = .int(Int(id))
+        }
+        return details
     }
 }
 
 internal struct DatadogProviderMetadata: ProviderMetadata {
     static let providerName = "datadog"
     static let allocationKey = "allocationKey"
+    /// Identifies the evaluation's exposure decision for ``ExposureHook``, with the Android provider's key.
+    static let decisionID = "__dd_exposure_decision"
 
     let name: String? = Self.providerName
 }

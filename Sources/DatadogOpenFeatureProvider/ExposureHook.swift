@@ -75,16 +75,25 @@ public final class ExposureHook: Hook, @unchecked Sendable {
             return
         }
         let allocationKey = flagMetadata[DatadogProviderMetadata.allocationKey]?.asString()
-        let targetingKey = context.map { $0.getTargetingKey() }
         let decision = errorCode == nil
-            ? ExposureDecisionStore.find(flagKey: flagKey, variant: variant, allocationKey: allocationKey, targetingKey: targetingKey)?.decision
+            ? flagMetadata[DatadogProviderMetadata.decisionID]?.asInteger().flatMap(ExposureDecisionStore.find)
             : nil
+        let contextTargetingKey = context.map { $0.getTargetingKey() }
+        // The SDK evaluates the subject of the assignments it serves: before the first context, the subject of cached
+        // assignments; while a context change is in flight, the previous subject.
+        let targetingKey = decision?.targetingKey ?? contextTargetingKey
+        let evaluationContext: EvaluationContext?
+        if let context, targetingKey == contextTargetingKey {
+            evaluationContext = Self.callbackContext(context)
+        } else {
+            evaluationContext = targetingKey.map { MutableContext(targetingKey: $0) }
+        }
         let evaluation = ExposureEvaluation(
             flagKey: flagKey,
             variant: variant,
             allocationKey: allocationKey,
             targetingKey: targetingKey,
-            evaluationContext: context?.deepCopy(),
+            evaluationContext: evaluationContext,
             errorCode: errorCode,
             features: decision?.features.compactMapValues(FlagMetadataValue.init(splitFeature:)) ?? [:],
             isExposure: decision?.isExposure ?? false,
@@ -96,6 +105,18 @@ public final class ExposureHook: Hook, @unchecked Sendable {
             logCallbackFailure(error)
         }
     }
+
+    /// A copy of `context` without the reserved `dd_assignment_token`, which the SDK sends only as a request header.
+    static func callbackContext(_ context: EvaluationContext) -> EvaluationContext {
+        let copy = context.deepCopy()
+        guard copy.getValue(key: assignmentTokenAttribute) != nil else {
+            return copy
+        }
+        let attributes = copy.asMap().filter { $0.key != assignmentTokenAttribute }
+        return MutableContext(targetingKey: copy.getTargetingKey(), structure: MutableStructure(attributes: attributes))
+    }
+
+    private static let assignmentTokenAttribute = "dd_assignment_token"
 
     private func logCallbackFailure(_ error: Error) {
         lock.lock()
@@ -133,10 +154,16 @@ public struct ExposureEvaluation {
     /// The allocation that served the value, or `nil` when evaluation failed.
     public let allocationKey: String?
 
-    /// The targeting key of ``evaluationContext``, or `nil` for an evaluation made before any context was set.
+    /// The targeting key of the subject whose assignments the Datadog SDK evaluated, as in the Datadog exposure.
+    ///
+    /// Before the first context is set, the SDK can evaluate assignments cached for an earlier subject, and while a
+    /// context change is in flight it still evaluates the previous subject, so this can differ from the OpenFeature
+    /// context. Without a decision from the SDK, for example for a failed evaluation, it is the OpenFeature context's
+    /// targeting key, or `nil` without a context.
     public let targetingKey: String?
 
-    /// A copy of the evaluation context used for the evaluation.
+    /// A copy of the OpenFeature evaluation context without the reserved `dd_assignment_token` attribute. When the SDK
+    /// evaluated another subject, it holds only ``targetingKey``.
     public let evaluationContext: EvaluationContext?
 
     /// The OpenFeature error code, or `nil` for a successful evaluation.

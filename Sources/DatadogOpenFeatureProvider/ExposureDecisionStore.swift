@@ -8,59 +8,39 @@ import Foundation
 @_spi(Internal)
 import DatadogFlags
 
-/// The exposure decisions of the evaluations that `DatadogProvider` resolved on the current thread.
+/// The exposure decisions of the evaluations that `DatadogProvider` resolved, keyed by a decision ID.
 ///
-/// OpenFeature runs the provider and every hook of one evaluation synchronously on the calling thread, and its
-/// evaluation details are value types, so a per-thread record keyed by the evaluation's fields links the
-/// provider's resolve to the hook's `finally`. Each thread keeps at most `capacity` entries.
+/// The provider puts the ID in the evaluation's flag metadata, so the hook finds exactly that evaluation's decision,
+/// as the Android provider does. Matching on the evaluation's fields would take another evaluation's decision when a
+/// hook re-evaluates the same flag, or when the SDK evaluated another subject than the OpenFeature context.
 internal enum ExposureDecisionStore {
-    struct Entry {
-        let flagKey: String
-        let variant: String?
-        let allocationKey: String?
-        let targetingKey: String?
-        let decision: FlagExposureDecision
-    }
+    /// OpenFeature runs every hook of an evaluation before it returns, so only nested and concurrent evaluations
+    /// stand between an ID's record and its lookup.
+    static let capacity = 1_024
 
-    static let capacity = 16
+    private static let lock = NSLock()
+    private static var lastID: Int64 = 0
+    private static var decisions: [Int64: FlagExposureDecision] = [:]
+    private static var order: [Int64] = []
 
-    private final class Entries {
-        var values: [Entry] = []
-    }
-
-    private static let threadKey = "com.datadoghq.openfeature-provider.exposure-decisions"
-
-    private static var entries: Entries {
-        let storage = Thread.current.threadDictionary
-        if let entries = storage[threadKey] as? Entries {
-            return entries
+    /// Records `decision` and returns its ID.
+    static func record(_ decision: FlagExposureDecision) -> Int64 {
+        lock.lock()
+        defer { lock.unlock() }
+        lastID += 1
+        decisions[lastID] = decision
+        order.append(lastID)
+        if order.count > capacity {
+            let evicted = order.count - capacity
+            order.prefix(evicted).forEach { decisions[$0] = nil }
+            order.removeFirst(evicted)
         }
-        let entries = Entries()
-        storage[threadKey] = entries
-        return entries
+        return lastID
     }
 
-    static func record(_ entry: Entry) {
-        let entries = entries
-        entries.values.append(entry)
-        if entries.values.count > capacity {
-            entries.values.removeFirst(entries.values.count - capacity)
-        }
-    }
-
-    /// The newest entry of this thread for the evaluation. Nested evaluations add entries above it.
-    static func find(flagKey: String, variant: String?, allocationKey: String?, targetingKey: String?) -> Entry? {
-        entries.values.last { entry in
-            entry.flagKey == flagKey
-                && entry.variant == variant
-                && entry.allocationKey == allocationKey
-                && entry.targetingKey == targetingKey
-        }
-    }
-
-    static var count: Int { entries.values.count }
-
-    static func removeAll() {
-        entries.values.removeAll()
+    static func find(_ id: Int64) -> FlagExposureDecision? {
+        lock.lock()
+        defer { lock.unlock() }
+        return decisions[id]
     }
 }

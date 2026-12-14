@@ -134,14 +134,16 @@ OpenFeatureAPI.shared.addHooks(hooks: ExposureHook { evaluation in
 | `isCacheHit` | For an exposure, the client's exposure cache holds the same allocation, variant and split for the subject and flag. After an exposure of another assignment, or after the cache evicts the entry, the next exposure is new. |
 | `shouldSend` | A new exposure (`isExposure` and a cache miss). The Datadog write depends on `trackExposures` and the tracking consent. |
 | `features` | Features of the selected split for customer code, for example `holdout.key`, `holdout.assignment_group` and `holdout.should_include_in_holdout_analysis`. |
-| `flagKey`, `variant`, `allocationKey`, `targetingKey`, `evaluationContext`, `errorCode` | The evaluation. A failed evaluation has a `nil` `variant` and `allocationKey`, and its `errorCode`. `targetingKey` is `nil` for an evaluation made before any context was set. `evaluationContext` is a copy. |
+| `targetingKey` | The subject whose assignments the Datadog SDK evaluated, as in the Datadog exposure. Before the first context is set, the SDK can evaluate assignments cached for an earlier subject, and while a context change is in flight it still evaluates the previous subject, so this can differ from the OpenFeature context. A context without a targeting key gives `""`, the subject id of the Datadog exposure. Without a decision from the SDK, for example for a failed evaluation, it is the OpenFeature context's targeting key, or `nil` without a context. |
+| `evaluationContext` | A copy of the OpenFeature context without the reserved `dd_assignment_token` attribute. When the SDK evaluated another subject, it holds only `targetingKey`. |
+| `flagKey`, `variant`, `allocationKey`, `errorCode` | The evaluation. A failed evaluation has a `nil` `variant` and `allocationKey`, and its `errorCode`. |
 
 - Register the hook on `OpenFeatureAPI.shared` or on a client. It reports evaluations of `DatadogProvider` and skips other providers, with one warning.
 - The callback runs synchronously in the hook's `finally` stage, on the thread that evaluated the flag, including the main thread. Several threads can call it at the same time, so it must be thread-safe. Keep it short and move I/O to another queue. An evaluation inside the callback calls the hook again, so avoid unbounded recursion.
 - The hook catches an error thrown by the callback and leaves the evaluation unchanged. It logs the first error as a warning and later errors at debug level. Swift runtime traps, such as a failed force unwrap, stop the app as usual.
 - Each `FlagsClient` deduplicates exposures in memory, for up to 5,000 subject and flag pairs. After the app restarts, the first evaluation of a flag is a new exposure.
 - The SDK records each exposure when the flag resolves, for Datadog and for the hook. OpenFeature Swift hooks are non-throwing, so the result that the provider returns is final.
-- Flag metadata carries the split features as `__dd_feature.<key>` entries, next to `allocationKey`. The `__dd_feature.` prefix is the stable contract.
+- Flag metadata carries the split features as `__dd_feature.<key>` entries, next to `allocationKey`. The `__dd_feature.` prefix is the stable contract. The `__dd_exposure_decision` entry identifies the evaluation's exposure decision for the hook; it is internal and its value can change.
 
 ## Contributing
 
