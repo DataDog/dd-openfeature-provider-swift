@@ -309,6 +309,29 @@ struct DatadogProviderOverlappingContextTests {
         try await older.value
     }
 
+    @Test("Older invalidResponse after a newer success does not throw while a third update reconciles")
+    func olderInvalidResponseWhileThirdUpdateReconcilesDoesNotThrow() async throws {
+        let mock = DatadogFlagsClientMock()
+        mock.holdsSetEvaluationContextCompletions = true
+        let provider = DatadogProvider(flagsClient: mock)
+        let (older, newer) = try await startTwoContextUpdates(provider: provider, mock: mock)
+
+        mock.mockStateManager.simulateStateChange(.ready)
+        mock.pendingCompletions[1](.success(()))
+        try await newer.value
+        let newest = Task {
+            try await provider.onContextSet(oldContext: nil, newContext: MutableContext(targetingKey: "user-c"))
+        }
+        try await waitForPendingCompletions(mock, count: 3)
+        mock.mockStateManager.simulateStateChange(.reconciling)
+        mock.pendingCompletions[0](.failure(.invalidResponse))
+
+        try await older.value
+        mock.mockStateManager.simulateStateChange(.ready)
+        mock.pendingCompletions[2](.success(()))
+        try await newest.value
+    }
+
     @Test("Older invalidResponse throws when no newer request succeeded")
     func olderInvalidResponseWithoutNewerSuccessThrows() async throws {
         let mock = DatadogFlagsClientMock()

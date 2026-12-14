@@ -96,12 +96,13 @@ public class DatadogProvider: FeatureProvider {
                         // a success and surface staleness via `observe()` (matches Android).
                         continuation.resume()
                     } else if case .invalidResponse = error,
-                              state == .ready,
+                              state == .ready || state == .reconciling,
                               self.isSuperseded(requestID) {
                         // The native SDK reports `invalidResponse` for a response that a newer
-                        // request already replaced. A newer context update succeeded and the
-                        // client is still ready, so this older failure must not move the
-                        // OpenFeature provider to `.error`.
+                        // request already replaced. A newer context update succeeded, so this
+                        // older failure must not move the OpenFeature provider to `.error`.
+                        // The client is `.ready`, or `.reconciling` when a third update is in
+                        // flight. That third update reports its own outcome.
                         continuation.resume()
                     } else {
                         continuation.resume(throwing: error)
