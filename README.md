@@ -106,7 +106,7 @@ A usable token immediately prevents retained assignments for another targeting k
 
 ### Exposures in your own data store
 
-Register `ExposureHook` to receive every evaluation of `DatadogProvider` with the exposure decision that the Datadog SDK uses for Datadog. Set `Flags.Configuration.trackExposures` to `false` to stop sending exposures to Datadog at the same time.
+Register `ExposureHook` to receive every evaluation of `DatadogProvider` with the exposure decision that the Datadog SDK uses for Datadog. Set `Flags.Configuration.trackExposures` to `false` to stop sending exposures to Datadog at the same time. OpenFeature calls no hook while its provider status is `notReady`, `error` or `fatal`, so the hook receives only evaluations that reach `DatadogProvider`.
 
 ```swift
 let flagsConfig = Flags.Configuration(trackExposures: false)
@@ -133,7 +133,7 @@ OpenFeatureAPI.shared.addHooks(hooks: ExposureHook { evaluation in
 | `isExposure` | A successful evaluation of an allocation that logs exposures, with a non-blank allocation key and variant, repeats included. |
 | `isCacheHit` | For an exposure, the client's exposure cache holds the same allocation, variant and split for the subject and flag. After an exposure of another assignment, or after the cache evicts the entry, the next exposure is new. |
 | `shouldSend` | A new exposure (`isExposure` and a cache miss). The Datadog write depends on `trackExposures` and the tracking consent. |
-| `features` | Features of the selected split for customer code, for example `holdout.key`, `holdout.assignment_group` and `holdout.should_include_in_holdout_analysis`. |
+| `features` | Features of the selected split for customer code, for example `holdout.key`, `holdout.assignment_group` and `holdout.should_include_in_holdout_analysis`. Values are `.string`, `.double` (whole numbers too) or `.boolean`. |
 | `targetingKey` | The subject whose assignments the Datadog SDK evaluated, as in the Datadog exposure. Before the first context is set, the SDK can evaluate assignments cached for an earlier subject, and while a context change is in flight it still evaluates the previous subject, so this can differ from the OpenFeature context. A context without a targeting key gives `""`, the subject id of the Datadog exposure. Without a decision from the SDK, for example for a failed evaluation, it is the OpenFeature context's targeting key, or `nil` without a context. |
 | `evaluationContext` | A copy of the OpenFeature context without the reserved `dd_assignment_token` attribute. When the SDK evaluated another subject, it holds only `targetingKey`. |
 | `flagKey`, `variant`, `allocationKey`, `errorCode` | The evaluation. A failed evaluation has a `nil` `variant` and `allocationKey`, and its `errorCode`. |
