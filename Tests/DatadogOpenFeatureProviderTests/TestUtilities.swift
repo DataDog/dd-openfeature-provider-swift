@@ -80,7 +80,9 @@ internal final class TelemetryFlagsClientMock: DatadogFlagsClientMock, FlagsClie
     var serialID: Int64 = 1
     var evaluationsPolicy = "FULL"
     var publicExposureEligible = true
-    var exposureCacheHit = false
+    var exposureCacheHit: Bool? = false
+    var telemetryErrorCode: String?
+    var extendedEvaluationDetails: String?
     var lifecycle: [String] = []
     private(set) var observations: [(FlagEvaluationObservation, FlagsEvaluationContext)] = []
     private(set) var emittedTelemetryMetadata: [String: AnyValue] = [:]
@@ -109,11 +111,25 @@ internal final class TelemetryFlagsClientMock: DatadogFlagsClientMock, FlagsClie
             details: details,
             exposure: FlagExposureDecision(
                 isExposure: evaluationError == nil && publicExposureEligible,
-                isCacheHit: exposureCacheHit,
+                isCacheHit: exposureCacheHit ?? false,
                 targetingKey: "user-1",
                 features: ["hook": .string("value")]
             ),
-            telemetry: telemetry
+            telemetry: FlagEvaluationTelemetry(
+                evaluatedAtMs: telemetry.evaluatedAtMs,
+                evaluationsPolicy: telemetry.evaluationsPolicy,
+                exposuresPolicy: telemetry.exposuresPolicy,
+                observeFullEvaluationData: telemetry.observeFullEvaluationData,
+                valueType: telemetry.valueType,
+                doLog: telemetry.doLog,
+                exposureCacheHit: telemetry.exposureCacheHit,
+                serialID: telemetry.serialID,
+                targetingRuleKey: telemetry.targetingRuleKey,
+                exposureFeatures: telemetry.exposureFeatures,
+                evaluationFeatures: telemetry.evaluationFeatures,
+                telemetryErrorCode: telemetryErrorCode,
+                extendedEvaluationDetails: extendedEvaluationDetails
+            )
         )
     }
 

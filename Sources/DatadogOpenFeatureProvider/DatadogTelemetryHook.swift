@@ -52,7 +52,8 @@ extension FlagEvaluationObservation {
             value: AnyValue(openFeatureValue: details.value),
             variant: details.variant,
             reason: details.reason ?? "UNKNOWN",
-            errorCode: details.errorCode?.canonicalName,
+            errorCode: metadata.string(DatadogProviderMetadata.telemetryErrorCode)
+                ?? details.errorCode?.canonicalName,
             allocationKey: metadata.string(DatadogProviderMetadata.allocationKey),
             flagMetadata: metadata.compactMapValues(AnyValue.init(flagMetadata:)),
             valueType: metadata.string(DatadogProviderMetadata.valueType),
