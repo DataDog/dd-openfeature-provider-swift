@@ -18,11 +18,14 @@ extension ProviderEvaluation where T == Bool {
 
     /// Creates ProviderEvaluation<Bool> from DatadogFlags FlagDetails<Bool>
     init(_ details: FlagDetails<Bool>) {
+        let error = details.openFeatureError
         self.init(
             value: details.value,
             flagMetadata: details.allocationKey.map { ["allocationKey": FlagMetadataValue.string($0)] } ?? [:],
             variant: details.variant,
-            reason: details.reason
+            reason: error == nil ? details.reason : Reason.error.rawValue,
+            errorCode: error?.errorCode(),
+            errorMessage: error?.description
         )
     }
 }
@@ -34,11 +37,14 @@ extension ProviderEvaluation where T == String {
 
     /// Creates ProviderEvaluation<String> from DatadogFlags FlagDetails<String>
     init(_ details: FlagDetails<String>) {
+        let error = details.openFeatureError
         self.init(
             value: details.value,
             flagMetadata: details.allocationKey.map { ["allocationKey": FlagMetadataValue.string($0)] } ?? [:],
             variant: details.variant,
-            reason: details.reason
+            reason: error == nil ? details.reason : Reason.error.rawValue,
+            errorCode: error?.errorCode(),
+            errorMessage: error?.description
         )
     }
 }
@@ -50,11 +56,14 @@ extension ProviderEvaluation where T == Double {
 
     /// Creates ProviderEvaluation<Double> from DatadogFlags FlagDetails<Double>
     init(_ details: FlagDetails<Double>) {
+        let error = details.openFeatureError
         self.init(
             value: details.value,
             flagMetadata: details.allocationKey.map { ["allocationKey": FlagMetadataValue.string($0)] } ?? [:],
             variant: details.variant,
-            reason: details.reason
+            reason: error == nil ? details.reason : Reason.error.rawValue,
+            errorCode: error?.errorCode(),
+            errorMessage: error?.description
         )
     }
 }
@@ -67,11 +76,14 @@ extension ProviderEvaluation where T == Int64 {
     /// Specialized initializer for Int64 evaluations that handles Int->Int64 conversion
     /// from DatadogFlags FlagDetails<Int> to ProviderEvaluation<Int64>
     init(_ details: FlagDetails<Int>) {
+        let error = details.openFeatureError
         self.init(
             value: Int64(details.value),
             flagMetadata: details.allocationKey.map { ["allocationKey": FlagMetadataValue.string($0)] } ?? [:],
             variant: details.variant,
-            reason: details.reason
+            reason: error == nil ? details.reason : Reason.error.rawValue,
+            errorCode: error?.errorCode(),
+            errorMessage: error?.description
         )
     }
 }
@@ -84,40 +96,33 @@ extension ProviderEvaluation where T == Value {
     /// Specialized initializer for Value evaluations that handles AnyValue->Value conversion
     /// from DatadogFlags FlagDetails<AnyValue> to ProviderEvaluation<Value>
     init(_ details: FlagDetails<AnyValue>) {
+        let error = details.openFeatureError
         self.init(
             value: Value(details.value),
             flagMetadata: details.allocationKey.map { ["allocationKey": FlagMetadataValue.string($0)] } ?? [:],
             variant: details.variant,
-            reason: details.reason
+            reason: error == nil ? details.reason : Reason.error.rawValue,
+            errorCode: error?.errorCode(),
+            errorMessage: error?.description
         )
     }
 }
 
 extension ProviderEvaluation {
     fileprivate init<NativeValue>(_ result: FlagDetailsWithExposure<NativeValue>, value: T) where NativeValue: Equatable {
+        let error = result.details.openFeatureError
         self.init(
             value: value,
             flagMetadata: result.providerMetadata,
             variant: result.details.variant,
-            reason: result.details.error == nil ? result.details.reason : Reason.error.rawValue,
-            errorCode: result.details.openFeatureErrorCode
+            reason: error == nil ? result.details.reason : Reason.error.rawValue,
+            errorCode: error?.errorCode(),
+            errorMessage: error?.description
         )
     }
 }
 
-extension FlagDetails {
-    fileprivate var openFeatureErrorCode: ErrorCode? {
-        switch error {
-        case nil: return nil
-        case .providerNotReady: return .providerNotReady
-        case .flagNotFound: return .flagNotFound
-        case .typeMismatch: return .typeMismatch
-        case .invalidContext: return .invalidContext
-        case .parseError: return .parseError
-        case .general: return .general
-        }
-    }
-
+private extension FlagDetails {
     fileprivate var providerMetadata: [String: FlagMetadataValue] {
         var metadata = flagMetadata.compactMapValues(FlagMetadataValue.init(splitFeature:))
         if let allocationKey {
@@ -165,6 +170,33 @@ extension FlagMetadataValue {
         case .int(let value): self = .integer(Int64(value))
         case .double(let value): self = .double(value)
         case .dictionary, .array, .null: return nil
+        }
+    }
+}
+
+private extension FlagDetails {
+    var openFeatureError: OpenFeatureError? {
+        guard let error else {
+            return nil
+        }
+        switch error {
+        case .providerNotReady:
+            return .providerNotReadyError
+        case .flagNotFound:
+            return .flagNotFoundError(key: key)
+        case .typeMismatch:
+            return .typeMismatchError
+        case .invalidContext:
+            return .invalidContextError
+        case .parseError:
+            return .parseError(message: "Flag assignment could not be parsed.")
+        case .general:
+            return .generalError(
+                message: "Flag assignments are not available for the current subject. The download can be in progress, rejected, or failed."
+            )
+        @unknown default:
+            // Later native SDKs in the supported range can add cases.
+            return .generalError(message: "Flag evaluation failed.")
         }
     }
 }

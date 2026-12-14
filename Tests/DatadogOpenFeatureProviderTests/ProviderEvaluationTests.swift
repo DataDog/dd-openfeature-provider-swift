@@ -241,6 +241,44 @@ internal struct ProviderEvaluationMetadataTests {
 
 @Suite("ProviderEvaluation Edge Cases")
 internal struct ProviderEvaluationEdgeCaseTests {
+    @Test("Native evaluation errors map to OpenFeature error details")
+    func providerEvaluationMapsNativeErrors() {
+        let cases: [(FlagEvaluationError, ErrorCode, String)] = [
+            (.providerNotReady, .providerNotReady, "The value was resolved before the provider was ready"),
+            (.flagNotFound, .flagNotFound, "Could not find flag for key: flag"),
+            (.typeMismatch, .typeMismatch, "Type mismatch"),
+            (
+                .general,
+                .general,
+                "General error: Flag assignments are not available for the current subject. The download can be in progress, rejected, or failed."
+            ),
+            (.invalidContext, .invalidContext, "Invalid or missing context"),
+        ]
+        for (error, expectedCode, expectedMessage) in cases {
+            // A native reason must not replace the OpenFeature error reason.
+            let boolean = ProviderEvaluation(FlagDetails<Bool>(key: "flag", value: false, reason: "DEFAULT", error: error))
+            let string = ProviderEvaluation(FlagDetails<String>(key: "flag", value: "default", error: error))
+            let integer = ProviderEvaluation<Int64>(FlagDetails<Int>(key: "flag", value: 0, error: error))
+            let double = ProviderEvaluation(FlagDetails<Double>(key: "flag", value: 0, error: error))
+            let object = ProviderEvaluation<Value>(FlagDetails<AnyValue>(key: "flag", value: .null, error: error))
+
+            #expect(boolean.value == false)
+            #expect(string.value == "default")
+            #expect(integer.value == 0)
+            #expect(double.value == 0)
+            #expect(object.value == .null)
+            for code in [boolean.errorCode, string.errorCode, integer.errorCode, double.errorCode, object.errorCode] {
+                #expect(code == expectedCode)
+            }
+            for reason in [boolean.reason, string.reason, integer.reason, double.reason, object.reason] {
+                #expect(reason == Reason.error.rawValue)
+            }
+            for message in [boolean.errorMessage, string.errorMessage, integer.errorMessage, double.errorMessage, object.errorMessage] {
+                #expect(message == expectedMessage)
+            }
+        }
+    }
+
     @Test("Evaluation with nil variant and reason")
     func providerEvaluationWithNilVariantAndReason() async throws {
         let flagDetails = FlagDetails<Bool>(
