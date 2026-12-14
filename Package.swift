@@ -20,7 +20,11 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/open-feature/swift-sdk.git", "0.3.1"..<"0.4.0"),
-        .package(url: "https://github.com/DataDog/dd-sdk-ios.git", from: "3.23.0"),
+        // Temporary stack pin to DataDog/dd-sdk-ios#3548. Replace it with the release floor after that work ships.
+        .package(
+            url: "https://github.com/DataDog/dd-sdk-ios.git",
+            revision: "5050188bbe62ae4fed04a9e6ae0ddab3751ee214"
+        ),
     ],
     targets: [
         .target(
