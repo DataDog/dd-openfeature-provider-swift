@@ -18,7 +18,7 @@ make clean      # Clean build artifacts
 
 ### Prerequisites
 
-1. **Install Xcode** from the Mac App Store or Apple Developer portal
+1. **Install Xcode 26 or later** from the Mac App Store or Apple Developer portal
 2. **Verify Xcode Command Line Tools** are installed:
    ```bash
    xcode-select --install
@@ -77,13 +77,13 @@ xcodebuild -scheme DatadogOpenFeatureProvider -destination "generic/platform=wat
 
 The check explicitly requests that SDK version and verifies the resolved pin, so an incompatible release cannot be hidden by a fallback to an older SDK. It reuses platform compatibility validation, runs provider unit tests, and builds a consumer for iOS, macOS, tvOS, and watchOS at the provider's advertised deployment minimums. The consumer pins the selected SDK exactly. Prerelease tags are excluded; dependency constraints are never widened.
 
-This job requires Xcode 26.0, matching the Datadog iOS SDK 3.19.0 toolchain requirement of Swift 6.2. The mandatory pinned-dependency checks also use Xcode 26.0, with Datadog iOS SDK 3.23.0. When running this check locally, select a toolchain that supports the newest allowed SDK; an older toolchain is a failure, not a reason to skip that SDK.
+CI runs this job and the pinned-dependency checks on the `macos:tart` runner. The Tart VM image has Xcode 26.0 (`DEFAULT_XCODE` in `.gitlab-ci.yml`). Xcode 26.0 matches the Datadog iOS SDK 3.19.0 toolchain requirement of Swift 6.2. The pinned-dependency checks use Datadog iOS SDK 3.23.0. When running this check locally, select a toolchain that supports the newest allowed SDK; an older toolchain is a failure, not a reason to skip that SDK.
 
-The **Latest SDK Compatibility** GitLab job is temporarily manual and non-blocking while the Sequoia runner is being provisioned. Automated checks against newly released Datadog iOS SDK versions are deferred, including in scheduled pipelines; a successful pipeline does not mean this optional job ran. Once the runner is available and the job has passed, remove its `when: manual` and `allow_failure: true` settings to restore automatic, required coverage. Approval or merge of the runner image PR alone is not sufficient.
+The **Latest SDK Compatibility** GitLab job runs automatically and is required. It uses the same pipeline rules as the other test jobs. A failure blocks the pipeline.
 
 Run `make test-compatibility-tools` for offline regression tests, or `python3 -B tools/test-latest-sdk-compatibility.py --check-only` for dependency resolution and platform validation without builds. `--repository-root PATH` can check a different provider checkout or extracted release for regression investigations.
 
-The job is included in regular provider pipelines and supports scheduled pipelines, but currently requires a manual start in either case. After automatic execution is restored, a maintainer must create a [GitLab pipeline schedule](https://docs.gitlab.com/ci/pipelines/schedules/) targeting `develop` (and `main` once it contains the job) to detect Datadog iOS SDK releases without a provider commit. The schedule is configured in GitLab, not created by this PR. These pipelines also run the normal checks and must not set `RELEASE_GIT_TAG` or publishing variables. No cross-repository release trigger is configured.
+The job runs in regular provider pipelines and in scheduled pipelines. To detect Datadog iOS SDK releases without a provider commit, a maintainer must create a [GitLab pipeline schedule](https://docs.gitlab.com/ci/pipelines/schedules/) that targets `develop` (and `main` once it contains the job). The schedule is configured in GitLab, not in this repository. Scheduled pipelines also run the normal checks. No cross-repository release trigger is configured.
 
 ## Code Quality
 
@@ -131,7 +131,7 @@ The project uses Swift Package Manager with the following dependency strategy:
 
 ## CI/CD
 
-The this repository uses GitLab CI for automated testing. **Contributors using forks won't have access to this CI pipeline.**
+This repository uses GitLab CI for automated testing. **Contributors using forks won't have access to this CI pipeline.**
 
 **Before submitting a pull request, run these commands locally to ensure your changes will pass CI:**
 ```bash
