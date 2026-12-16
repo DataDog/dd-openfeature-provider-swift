@@ -11,7 +11,7 @@
 - [FEATURE] Support the native SDK's experimentation opt-out modes through provider configuration and flag selection through `Flags.Configuration`.
 - [FIXED] Translate native evaluation errors from direct provider calls into OpenFeature errors, including invalid experimentation context and missing flags.
 - [FIXED] Keep the provider ready when an older context update fails with `invalidResponse` after a newer update succeeded.
-- [IMPROVEMENT] Preserve native evaluation-time privacy consent in OpenFeature metadata as `__dd_observe_full_evaluation_data`, so flag-evaluation telemetry follows the configuration's `observeFullEvaluationData` setting.
+- [IMPROVEMENT] Expose the native evaluation-time privacy consent in OpenFeature `flagMetadata` as `__dd_observe_full_evaluation_data`, so OpenFeature hooks see the same `observeFullEvaluationData` decision that the native SDK applies to flag-evaluation telemetry.
 
 # 0.3.0 / 2026-10-08
 
