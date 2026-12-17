@@ -237,8 +237,11 @@ internal struct ContextManagementTests {
 
         // Then
         #expect(provider.status == .error)
-        let events = try await recorder.waitForEvents(count: 2)
-        #expect(events.first == .error())
+        // The native `.error` that `addListener` replays predates this context, so only the
+        // event with details arrives.
+        _ = try await recorder.waitForEvents(count: 1)
+        let events = try await recorder.settle()
+        #expect(events.count == 1)
         guard case .error(let details?) = events.last else {
             Issue.record("Expected an error event with details, got \(events)")
             return
@@ -462,8 +465,8 @@ struct DatadogProviderOverlappingContextTests {
         #expect(provider.status == .error)
     }
 
-    @Test("Older non-invalidResponse failure after a newer success reports an error")
-    func olderOtherFailureAfterNewerSuccessReportsError() async throws {
+    @Test("Older network failure after a newer success keeps the provider ready")
+    func olderNetworkFailureAfterNewerSuccessKeepsReady() async throws {
         let mock = DatadogFlagsClientMock()
         let provider = await initializedProvider(mock)
         let (older, newer) = try await startTwoContextUpdates(provider: provider, mock: mock)
@@ -471,10 +474,11 @@ struct DatadogProviderOverlappingContextTests {
         mock.mockStateManager.simulateStateChange(.ready)
         mock.pendingCompletions[1](.success(()))
         await newer.value
-        mock.pendingCompletions[0](.failure(.invalidContext))
+        // dd-sdk-ios does not change its state for the failure of an older request.
+        mock.pendingCompletions[0](.failure(.networkError(URLError(.timedOut))))
 
         await older.value
-        #expect(provider.status == .error)
+        #expect(provider.status == .ready)
     }
 }
 

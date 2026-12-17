@@ -1,8 +1,9 @@
 # Unreleased
 
 - [CHANGED] Require OpenFeature Swift SDK `>= 0.6.0, < 0.7.0`. Replace `MutableContext` and `MutableStructure` with `ImmutableContext` and `ImmutableStructure`. `observe()` events now carry optional `ProviderEventDetails`, for example `.ready()` instead of `.ready`.
-- [CHANGED] The provider owns its OpenFeature `status` and its events, as OpenFeature 0.6.0 requires. `initialize` and `onContextSet` return a `Future` and never fail. A failed context update sets the status to `error` and sends an `.error` event with an error code and message. A failed update that falls back to cached assignments sets the status to `stale`. OpenFeature 0.5.x reported `ready` in that case.
-- [CHANGED] `observe()` replays the current OpenFeature status to each new subscriber and delivers events on a background queue. It sends `.reconciling` when the native client refreshes assignments after initialization, and `.contextChanged` when a context update succeeds.
+- [CHANGED] The provider owns its OpenFeature `status` and its events, as OpenFeature 0.6.0 requires. `initialize` and `onContextSet` return a `Future` and never fail. A failed context update sets the status to `error` and sends an `.error` event with an error code and message. A failed update that falls back to cached assignments sets the status to `stale`. Provider 0.3.0 reported `ready` in that case.
+- [CHANGED] `observe()` returns `AnyPublisher<ProviderEvent, Never>` instead of `AnyPublisher<ProviderEvent?, Never>`. It sends no event before `initialize` runs. It replays the current OpenFeature status to each new subscriber and delivers events on a background queue. It sends `.reconciling` when the native client refreshes assignments after initialization. A context update then sends one outcome: `.contextChanged`, `.stale`, or `.error`.
+- [FIXED] `initialize` with an evaluation context no longer reports the native state of a previous context. The status stays `notReady` until the native update for the new context completes.
 - [FEATURE] Support subject-authorized assignment downloads through the reserved `dd_assignment_token` evaluation-context attribute and surface subject-authorization evaluation failures as OpenFeature `GENERAL` errors.
 - [CHANGED] Map native `providerNotReady`, `flagNotFound`, and `typeMismatch` evaluation errors to OpenFeature `PROVIDER_NOT_READY`, `FLAG_NOT_FOUND`, and `TYPE_MISMATCH`, with reason `error` and an error message. These evaluations previously returned no error code and kept the native reason.
 - [CHANGED] Map native invalid-context evaluation errors to OpenFeature `INVALID_CONTEXT` instead of `GENERAL`. Since `OpenFeatureAPI` 0.6.0, evaluations reach the provider in every status, so callers get `INVALID_CONTEXT` also after the failed context update completes.
@@ -13,7 +14,7 @@
 - [FEATURE] Add `DatadogProvider(configuration:name:core:)` to configure the native Flags client, including per-subject evaluation telemetry opt-out. Flag evaluation and experiment exposures are preserved.
 - [FEATURE] Support the native SDK's experimentation opt-out modes through provider configuration and flag selection through `Flags.Configuration`.
 - [FIXED] Translate native evaluation errors from direct provider calls into OpenFeature errors, including invalid experimentation context and missing flags.
-- [FIXED] Keep the provider ready when an older context update fails with `invalidResponse` after a newer update succeeded.
+- [FIXED] Keep the provider ready when an older context update fails after a newer update succeeded.
 
 # 0.3.0 / 2026-10-08
 
