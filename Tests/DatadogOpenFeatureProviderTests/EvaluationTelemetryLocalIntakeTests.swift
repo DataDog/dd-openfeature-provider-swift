@@ -465,7 +465,8 @@ private final class CustomerHook: Hook {
     }
 }
 
-private final class ProviderLocalIntake {
+/// A loopback HTTP intake for the native client: it serves assignments and records the requests it receives.
+final class ProviderLocalIntake {
     private let listener: NWListener
     private let ready: XCTestExpectation
     private let queue = DispatchQueue(label: "provider-local-intake")
