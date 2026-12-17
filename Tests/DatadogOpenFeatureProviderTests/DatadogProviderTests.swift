@@ -6,6 +6,7 @@
 
 import Testing
 import Foundation
+import Combine
 import OpenFeature
 import DatadogFlags
 import DatadogInternal
@@ -557,6 +558,29 @@ internal struct OpenFeatureAPITests {
         let details = api.getClient().getBooleanDetails(key: "flag", defaultValue: false)
         #expect(details.value == true)
         #expect(details.errorCode == nil)
+    }
+
+    // OpenFeature 0.5.0 delivered `observe()` events inside its `stateQueue`, so a handler that
+    // called back into `OpenFeatureAPI` crashed. OpenFeature 0.7.1 delivers them on its own queue.
+    @Test("An observe() handler can call back into OpenFeatureAPI while a provider is set")
+    func observerCallsBackDuringSetProvider() async throws {
+        let mockFlagsClient = DatadogFlagsClientMock()
+        mockFlagsClient.mockStateManager.simulateStateChange(.ready)
+        let api = OpenFeatureAPI()
+        let lock = NSLock()
+        var statuses: [ProviderStatus] = []
+        let cancellable = api.observe().sink { _ in
+            let status = api.getProviderStatus()
+            lock.withLock { statuses.append(status) }
+        }
+
+        await api.setProviderAndWait(provider: DatadogProvider(flagsClient: mockFlagsClient))
+        for _ in 0..<1_000 where lock.withLock({ statuses.isEmpty }) {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+
+        #expect(lock.withLock { !statuses.isEmpty })
+        cancellable.cancel()
     }
 }
 
