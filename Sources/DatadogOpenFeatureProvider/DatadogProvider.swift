@@ -7,6 +7,7 @@
 import Foundation
 import OpenFeature
 import Combine
+@_spi(Internal)
 import DatadogFlags
 import DatadogInternal
 
@@ -117,40 +118,57 @@ public class DatadogProvider: FeatureProvider {
     }
 
     public func getBooleanEvaluation(key: String, defaultValue: Bool, context: EvaluationContext?) throws -> ProviderEvaluation<Bool> {
-        let details = flagsClient.getBooleanDetails(key: key, defaultValue: defaultValue)
+        let details = evaluate(key: key, defaultValue: defaultValue)
         try details.throwIfError()
         return ProviderEvaluation(details)
     }
 
     public func getStringEvaluation(key: String, defaultValue: String, context: EvaluationContext?) throws -> ProviderEvaluation<String> {
-        let details = flagsClient.getStringDetails(key: key, defaultValue: defaultValue)
+        let details = evaluate(key: key, defaultValue: defaultValue)
         try details.throwIfError()
         return ProviderEvaluation(details)
     }
 
     public func getIntegerEvaluation(key: String, defaultValue: Int64, context: EvaluationContext?) throws -> ProviderEvaluation<Int64> {
-        let intValue = Int(defaultValue)
-        let details = flagsClient.getIntegerDetails(key: key, defaultValue: intValue)
+        let details = evaluate(key: key, defaultValue: Int(defaultValue))
         try details.throwIfError()
         return ProviderEvaluation(details)
     }
 
     public func getDoubleEvaluation(key: String, defaultValue: Double, context: EvaluationContext?) throws -> ProviderEvaluation<Double> {
-        let details = flagsClient.getDoubleDetails(key: key, defaultValue: defaultValue)
+        let details = evaluate(key: key, defaultValue: defaultValue)
         try details.throwIfError()
         return ProviderEvaluation(details)
     }
 
     public func getObjectEvaluation(key: String, defaultValue: Value, context: EvaluationContext?) throws -> ProviderEvaluation<Value> {
         let defaultAnyValue = try AnyValue(defaultValue)
-        let details = flagsClient.getObjectDetails(key: key, defaultValue: defaultAnyValue)
+        let details = evaluate(key: key, defaultValue: defaultAnyValue)
         try details.throwIfError()
         return ProviderEvaluation(details)
+    }
+
+    /// Evaluates through the native client and records the exposure decision for ``ExposureHook``.
+    private func evaluate<T>(key: String, defaultValue: T) -> FlagDetails<T> where T: Equatable, T: FlagValue {
+        guard let result = (flagsClient as? FlagsClientInternal)?.getDetailsWithExposure(key: key, defaultValue: defaultValue) else {
+            return flagsClient.getDetails(key: key, defaultValue: defaultValue)
+        }
+        var details = result.details
+        if result.exposure.isExposure || !result.exposure.features.isEmpty,
+           let id = ExposureDecisionStore.record(result.exposure) {
+            details.flagMetadata[DatadogProviderMetadata.decisionID] = .int(Int(id))
+        }
+        return details
     }
 }
 
 internal struct DatadogProviderMetadata: ProviderMetadata {
-    let name: String? = "datadog"
+    static let providerName = "datadog"
+    static let allocationKey = "allocationKey"
+    /// Identifies the evaluation's exposure decision for ``ExposureHook``, with the Android provider's key.
+    static let decisionID = "__dd_exposure_decision"
+
+    let name: String? = Self.providerName
 }
 
 extension DatadogProvider: EventPublisher {

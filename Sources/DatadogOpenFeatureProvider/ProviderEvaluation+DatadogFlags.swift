@@ -96,15 +96,19 @@ extension ProviderEvaluation where T == Value {
     }
 }
 
-private extension FlagDetails {
+extension FlagDetails {
+    /// The evaluation-time consent, the allocation key and the split features for customer code (`__dd_feature.<key>`).
     var providerMetadata: [String: FlagMetadataValue] {
-        var metadata: [String: FlagMetadataValue] = [
-            "__dd_observe_full_evaluation_data": .boolean(observeFullEvaluationData)
-        ]
-        if let allocationKey { metadata["allocationKey"] = .string(allocationKey) }
+        var metadata = flagMetadata.compactMapValues(FlagMetadataValue.init(splitFeature:))
+        metadata["__dd_observe_full_evaluation_data"] = .boolean(observeFullEvaluationData)
+        if let allocationKey {
+            metadata[DatadogProviderMetadata.allocationKey] = .string(allocationKey)
+        }
         return metadata
     }
+}
 
+private extension FlagDetails {
     var openFeatureError: OpenFeatureError? {
         guard let error else {
             return nil
@@ -122,6 +126,8 @@ private extension FlagDetails {
             return .generalError(
                 message: "Flag assignments are not available for the current subject. The download can be in progress, rejected, or failed."
             )
+        case .parseError:
+            return .parseError(message: "The flag assignment cannot be parsed.")
         @unknown default:
             // Later native SDKs in the supported range can add cases.
             return .generalError(message: "Flag evaluation failed.")
