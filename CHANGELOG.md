@@ -5,7 +5,7 @@
 - [FEATURE] Flag metadata carries the split features for customer code as `__dd_feature.<key>` entries.
 - [CHANGED] Map native `providerNotReady`, `flagNotFound`, and `typeMismatch` evaluation errors to OpenFeature `PROVIDER_NOT_READY`, `FLAG_NOT_FOUND`, and `TYPE_MISMATCH`, with reason `error` and an error message. These evaluations previously returned no error code and kept the native reason.
 - [CHANGED] Map native invalid-context evaluation errors to OpenFeature `INVALID_CONTEXT` instead of `GENERAL`. Through `OpenFeatureAPI` 0.3.x, callers get `INVALID_CONTEXT` only from evaluations that reach the provider before the failed context update completes. After that, OpenFeature returns its own `GENERAL` error.
-- [CHANGED] Require Datadog SDK `>= 3.23.0, < 4.0.0`. Datadog SDK 3.23.0 is the first release with subject authorization.
+- [CHANGED] Require Datadog SDK `>= 3.24.0, < 4.0.0`. Datadog SDK 3.23.0 is the first release with subject authorization, and 3.24.0 is the first with the exposure decisions that `ExposureHook` reads.
 - [CHANGED] Require Xcode 26 and a Swift 6.2+ toolchain for Swift Package Manager, as Datadog SDK 3.23.0 does. Minimum platform versions are unchanged. Apps that must build with Xcode 16 must remain on provider `>= 0.3.0, < 0.4.0`.
 - [CHANGED] Drop CocoaPods support. Provider 0.3.0 is the last release published to CocoaPods, because CocoaPods Trunk is now read-only. This matches the Datadog SDK, which no longer publishes to CocoaPods. Install later releases with Swift Package Manager. CocoaPods users can stay on provider 0.3.0; see the [0.3.0 installation guide](https://github.com/DataDog/dd-openfeature-provider-swift/blob/0.3.0/INSTALLATION.md).
 

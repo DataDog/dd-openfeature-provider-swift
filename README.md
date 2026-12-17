@@ -6,12 +6,12 @@ This package provides a bridge between [OpenFeature](https://openfeature.dev/) a
 
 ## Requirements
 
-- **Xcode 26.0+ / Swift 6.2+ toolchain** for Swift Package Manager, required by Datadog SDK 3.23.0 (the provider continues to use Swift 5 language mode)
+- **Xcode 26.0+ / Swift 6.2+ toolchain** for Swift Package Manager, required by Datadog SDK 3.24.0 (the provider continues to use Swift 5 language mode)
 - **iOS 15.0+ / macOS 12.6+ / watchOS 9.0+ / tvOS 15.0+**
 
 ### Datadog SDK Version
 
-The upcoming provider 0.4.0 release requires Datadog SDK versions `>= 3.23.0, < 4.0.0`, the first release with subject authorization. Datadog SDK 3.23.0 requires Swift tools 6.2 (Xcode 26 or later) for Swift Package Manager. Its minimum platform versions are unchanged from provider 0.3.0.
+The upcoming provider 0.4.0 release requires Datadog SDK versions `>= 3.24.0, < 4.0.0`. Datadog SDK 3.23.0 is the first release with subject authorization, and 3.24.0 is the first with the exposure decisions that `ExposureHook` reads. Datadog SDK 3.24.0 requires Swift tools 6.2 (Xcode 26 or later) for Swift Package Manager. Its minimum platform versions are unchanged from provider 0.3.0.
 
 To keep using Xcode 16, stay on provider `>= 0.3.0, < 0.4.0` with Datadog SDK `>= 3.17.0, < 3.19.0`. See the [installation guide](INSTALLATION.md) for details.
 
