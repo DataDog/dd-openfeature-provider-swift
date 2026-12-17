@@ -16,7 +16,7 @@ internal class ViewController: UIViewController {
         let provider = DatadogProvider()
 
         // Test OpenFeature integration
-        let context = MutableContext(targetingKey: "smoke-test-user")
+        let context = ImmutableContext(targetingKey: "smoke-test-user")
         print("✓ DatadogProvider successfully created")
         print("✓ OpenFeature context successfully created")
 

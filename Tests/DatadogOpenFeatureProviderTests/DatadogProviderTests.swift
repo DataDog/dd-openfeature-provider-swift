@@ -119,9 +119,9 @@ internal struct ProviderMetadataTests {
         mockFlagsClient.setupFlag(key: "test-flag", value: AnyValue.bool(true), variant: "on", reason: "targeting_match")
 
         let provider = DatadogProvider(flagsClient: mockFlagsClient)
-        let context = MutableContext(
+        let context = ImmutableContext(
             targetingKey: "user456",
-            structure: MutableStructure(attributes: [
+            structure: ImmutableStructure(attributes: [
                 "segment": Value.string("beta"),
                 "plan": Value.string("pro"),
             ])
@@ -143,9 +143,9 @@ internal struct ContextManagementTests {
         // Given
         let mockFlagsClient = DatadogFlagsClientMock()
         let provider = DatadogProvider(flagsClient: mockFlagsClient)
-        let context = MutableContext(
+        let context = ImmutableContext(
             targetingKey: "user123",
-            structure: MutableStructure(attributes: [
+            structure: ImmutableStructure(attributes: [
                 "email": Value.string("test@example.com"),
                 "age": Value.integer(25),
             ])
@@ -166,7 +166,7 @@ internal struct ContextManagementTests {
         mockFlagsClient.setEvaluationContextResult = .failure(.networkError(URLError(.notConnectedToInternet)))
         mockFlagsClient.mockStateManager.simulateStateChange(.stale)
         let provider = DatadogProvider(flagsClient: mockFlagsClient)
-        let context = MutableContext(targetingKey: "user123")
+        let context = ImmutableContext(targetingKey: "user123")
 
         // When/Then
         try await provider.initialize(initialContext: context)
@@ -176,21 +176,21 @@ internal struct ContextManagementTests {
     func assignmentTokenContextUpdates() async throws {
         let mockFlagsClient = DatadogFlagsClientMock()
         let provider = DatadogProvider(flagsClient: mockFlagsClient)
-        let first = MutableContext(
+        let first = ImmutableContext(
             targetingKey: "subject",
-            structure: MutableStructure(attributes: ["dd_assignment_token": .string("first-token")])
+            structure: ImmutableStructure(attributes: ["dd_assignment_token": .string("first-token")])
         )
         try await provider.initialize(initialContext: first)
         #expect(mockFlagsClient.lastSetContext?.attributes["dd_assignment_token"] == .string("first-token"))
 
-        let replacement = MutableContext(
+        let replacement = ImmutableContext(
             targetingKey: "subject",
-            structure: MutableStructure(attributes: ["dd_assignment_token": .string("replacement-token")])
+            structure: ImmutableStructure(attributes: ["dd_assignment_token": .string("replacement-token")])
         )
         try await provider.onContextSet(oldContext: first, newContext: replacement)
         #expect(mockFlagsClient.lastSetContext?.attributes["dd_assignment_token"] == .string("replacement-token"))
 
-        try await provider.onContextSet(oldContext: replacement, newContext: MutableContext(targetingKey: "subject"))
+        try await provider.onContextSet(oldContext: replacement, newContext: ImmutableContext(targetingKey: "subject"))
         #expect(mockFlagsClient.lastSetContext?.attributes["dd_assignment_token"] == nil)
     }
 
@@ -201,7 +201,7 @@ internal struct ContextManagementTests {
         mockFlagsClient.setEvaluationContextResult = .failure(.networkError(URLError(.notConnectedToInternet)))
         mockFlagsClient.mockStateManager.simulateStateChange(.error)
         let provider = DatadogProvider(flagsClient: mockFlagsClient)
-        let context = MutableContext(targetingKey: "user123")
+        let context = ImmutableContext(targetingKey: "user123")
 
         // When/Then
         await #expect(throws: FlagsError.self) {
@@ -216,7 +216,7 @@ internal struct ContextManagementTests {
         mockFlagsClient.mockStateManager.simulateStateChange(.stale)
         let provider = DatadogProvider(flagsClient: mockFlagsClient)
 
-        try await provider.onContextSet(oldContext: nil, newContext: MutableContext(targetingKey: "user123"))
+        try await provider.onContextSet(oldContext: nil, newContext: ImmutableContext(targetingKey: "user123"))
     }
 
     @Test("onContextSet throws an authorization rejection without an eligible fallback")
@@ -228,7 +228,7 @@ internal struct ContextManagementTests {
 
         var thrownError: Error?
         do {
-            try await provider.onContextSet(oldContext: nil, newContext: MutableContext(targetingKey: "user123"))
+            try await provider.onContextSet(oldContext: nil, newContext: ImmutableContext(targetingKey: "user123"))
         } catch {
             thrownError = error
         }
@@ -245,8 +245,8 @@ internal struct ContextManagementTests {
         mockFlagsClient.setEvaluationContextResult = .failure(.networkError(URLError(.timedOut)))
         mockFlagsClient.mockStateManager.simulateStateChange(.stale)
         let provider = DatadogProvider(flagsClient: mockFlagsClient)
-        let oldContext = MutableContext(targetingKey: "user123")
-        let newContext = MutableContext(targetingKey: "user456")
+        let oldContext = ImmutableContext(targetingKey: "user123")
+        let newContext = ImmutableContext(targetingKey: "user456")
 
         // When/Then
         try await provider.onContextSet(oldContext: oldContext, newContext: newContext)
@@ -259,8 +259,8 @@ internal struct ContextManagementTests {
         mockFlagsClient.setEvaluationContextResult = .failure(.networkError(URLError(.notConnectedToInternet)))
         mockFlagsClient.mockStateManager.simulateStateChange(.error)
         let provider = DatadogProvider(flagsClient: mockFlagsClient)
-        let oldContext = MutableContext(targetingKey: "user123")
-        let newContext = MutableContext(targetingKey: "user456")
+        let oldContext = ImmutableContext(targetingKey: "user123")
+        let newContext = ImmutableContext(targetingKey: "user456")
 
         // When/Then
         await #expect(throws: FlagsError.self) {
@@ -277,11 +277,11 @@ struct DatadogProviderOverlappingContextTests {
         mock: DatadogFlagsClientMock
     ) async throws -> (older: Task<Void, Error>, newer: Task<Void, Error>) {
         let older = Task {
-            try await provider.onContextSet(oldContext: nil, newContext: MutableContext(targetingKey: "user-a"))
+            try await provider.onContextSet(oldContext: nil, newContext: ImmutableContext(targetingKey: "user-a"))
         }
         try await waitForPendingCompletions(mock, count: 1)
         let newer = Task {
-            try await provider.onContextSet(oldContext: nil, newContext: MutableContext(targetingKey: "user-b"))
+            try await provider.onContextSet(oldContext: nil, newContext: ImmutableContext(targetingKey: "user-b"))
         }
         try await waitForPendingCompletions(mock, count: 2)
         return (older, newer)
@@ -320,7 +320,7 @@ struct DatadogProviderOverlappingContextTests {
         mock.pendingCompletions[1](.success(()))
         try await newer.value
         let newest = Task {
-            try await provider.onContextSet(oldContext: nil, newContext: MutableContext(targetingKey: "user-c"))
+            try await provider.onContextSet(oldContext: nil, newContext: ImmutableContext(targetingKey: "user-c"))
         }
         try await waitForPendingCompletions(mock, count: 3)
         mock.mockStateManager.simulateStateChange(.reconciling)
@@ -387,7 +387,7 @@ struct DatadogProviderOverlappingContextTests {
 
 @Suite("DatadogProvider through OpenFeatureAPI")
 internal struct OpenFeatureAPITests {
-    // Pins the OpenFeature 0.3.x behavior that the README and CHANGELOG describe, so an
+    // Pins the OpenFeature 0.5.x behavior that the README and CHANGELOG describe, so an
     // OpenFeature upgrade that changes it fails here.
     @Test("Evaluations after a rejected context update return OpenFeature's own GENERAL error")
     func evaluationAfterRejectedContextUpdate() async throws {
@@ -397,14 +397,14 @@ internal struct OpenFeatureAPITests {
         let api = OpenFeatureAPI()
         await api.setProviderAndWait(
             provider: DatadogProvider(flagsClient: mockFlagsClient),
-            initialContext: MutableContext(targetingKey: "user123")
+            initialContext: ImmutableContext(targetingKey: "user123")
         )
         #expect(api.getProviderStatus() == .ready)
 
         // When
         mockFlagsClient.setEvaluationContextResult = .failure(.assignmentAuthorizationFailed)
         mockFlagsClient.mockStateManager.simulateStateChange(.error)
-        await api.setEvaluationContextAndWait(evaluationContext: MutableContext(targetingKey: "user456"))
+        await api.setEvaluationContextAndWait(evaluationContext: ImmutableContext(targetingKey: "user456"))
 
         // Then
         #expect(api.getProviderStatus() == .error)
@@ -414,6 +414,41 @@ internal struct OpenFeatureAPITests {
         #expect(details.errorCode == .general)
         #expect(details.errorMessage == "General error: unknown")
         #expect(details.reason == Reason.error.rawValue)
+    }
+
+    // OpenFeature 0.5.0 serializes `initialize` and `onContextSet` calls (open-feature/swift-sdk#84).
+    // The provider still handles overlapping direct calls, but `OpenFeatureAPI` no longer makes them.
+    @Test("OpenFeatureAPI does not overlap context updates")
+    func contextUpdatesDoNotOverlap() async throws {
+        // Given
+        let mockFlagsClient = DatadogFlagsClientMock()
+        let api = OpenFeatureAPI()
+        await api.setProviderAndWait(provider: DatadogProvider(flagsClient: mockFlagsClient))
+        mockFlagsClient.holdsSetEvaluationContextCompletions = true
+
+        // When
+        let first = Task { await api.setEvaluationContextAndWait(evaluationContext: ImmutableContext(targetingKey: "user-a")) }
+        try await waitForPendingCompletions(mockFlagsClient, count: 1)
+        let second = Task { await api.setEvaluationContextAndWait(evaluationContext: ImmutableContext(targetingKey: "user-b")) }
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        // Then
+        #expect(mockFlagsClient.pendingCompletions.count == 1)
+        mockFlagsClient.mockStateManager.simulateStateChange(.ready)
+        mockFlagsClient.pendingCompletions[0](.success(()))
+        await first.value
+        try await waitForPendingCompletions(mockFlagsClient, count: 2)
+        #expect(mockFlagsClient.lastSetContext?.targetingKey == "user-b")
+        mockFlagsClient.pendingCompletions[1](.success(()))
+        await second.value
+        #expect(api.getProviderStatus() == .ready)
+    }
+
+    private func waitForPendingCompletions(_ mock: DatadogFlagsClientMock, count: Int) async throws {
+        for _ in 0..<1_000 where mock.pendingCompletions.count < count {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        #expect(mock.pendingCompletions.count == count)
     }
 }
 
@@ -433,7 +468,7 @@ internal struct StateEventTests {
         mockFlagsClient.mockStateManager.simulateStateChange(.ready)
 
         // Then
-        #expect(receivedEvents.contains(.ready))
+        #expect(receivedEvents.contains(.ready()))
         _ = cancellable
     }
 
@@ -451,7 +486,7 @@ internal struct StateEventTests {
         mockFlagsClient.mockStateManager.simulateStateChange(.stale)
 
         // Then
-        #expect(receivedEvents.contains(.stale))
+        #expect(receivedEvents.contains(.stale()))
         _ = cancellable
     }
 
@@ -516,7 +551,7 @@ internal struct StateEventTests {
 
         // And a subsequent real transition still flows through the filter
         mockFlagsClient.mockStateManager.simulateStateChange(.ready)
-        #expect(receivedEvents == [.ready])
+        #expect(receivedEvents == [.ready()])
         _ = cancellable
     }
 
@@ -538,8 +573,8 @@ internal struct StateEventTests {
 
         // Then
         #expect(receivedEvents.count == 2)
-        #expect(receivedEvents[0] == .ready)
-        #expect(receivedEvents[1] == .stale)
+        #expect(receivedEvents[0] == .ready())
+        #expect(receivedEvents[1] == .stale())
         _ = cancellable
     }
 
@@ -561,8 +596,8 @@ internal struct StateEventTests {
         mockFlagsClient.mockStateManager.simulateStateChange(.ready)
 
         // Then
-        #expect(events1.contains(.ready))
-        #expect(events2.contains(.ready))
+        #expect(events1.contains(.ready()))
+        #expect(events2.contains(.ready()))
         _ = cancellable1
         _ = cancellable2
     }
@@ -581,7 +616,7 @@ internal struct StateEventTests {
         }
 
         // Then
-        #expect(receivedEvents == [.ready])
+        #expect(receivedEvents == [.ready()])
         _ = cancellable
     }
 
