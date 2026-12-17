@@ -205,6 +205,32 @@ struct ExposureHookEndToEndTests {
         #expect(first != nil && second != nil && first != second)
     }
 
+    @Test("Without an ExposureHook, equal evaluations keep equal details and no decision ID")
+    func noHookKeepsEqualDetails() async {
+        await ExposureDecisionStore.$recordingOverride.withValue(false) {
+            let client = await makeClient(exposureMock(.exposure(cacheHit: false), .exposure(cacheHit: true)))
+
+            let first = client.getBooleanDetails(key: "flag", defaultValue: false)
+            let second = client.getBooleanDetails(key: "flag", defaultValue: false)
+
+            #expect(first.flagMetadata["__dd_exposure_decision"] == nil)
+            #expect(first == second)
+        }
+    }
+
+    @Test("A non-exposure with hook features gives the hook its features")
+    func nonExposureWithHookFeatures() async throws {
+        let recorder = EvaluationRecorder()
+        let holdout = FlagExposureDecision(isExposure: false, isCacheHit: false, targetingKey: "user-1", features: ["holdout.key": .string("h-1")])
+        let client = await makeClient(exposureMock(holdout), hooks: ExposureHook { recorder.record($0) })
+
+        _ = client.getBooleanDetails(key: "flag", defaultValue: false)
+
+        let evaluation = try #require(recorder.all.first)
+        #expect(!evaluation.isExposure && !evaluation.shouldSend)
+        #expect(evaluation.features == ["holdout.key": .string("h-1")])
+    }
+
     @Test("A throwing callback leaves the evaluation unchanged and logs the first failure as a warning")
     func throwingCallback() async {
         let logger = RecordingLogger()
@@ -406,8 +432,8 @@ struct ExposureHookDecisionLookupTests {
         provider: String? = "datadog"
     ) {
         var metadata: [String: FlagMetadataValue] = ["allocationKey": .string("allocation")]
-        if let decision {
-            metadata["__dd_exposure_decision"] = .integer(ExposureDecisionStore.record(decision))
+        if let decision, let id = ExposureDecisionStore.record(decision) {
+            metadata["__dd_exposure_decision"] = .integer(id)
         }
         hook.handle(
             flagKey: "flag",
@@ -469,11 +495,12 @@ struct ExposureHookDecisionLookupTests {
     }
 
     @Test("The store keeps the newest decisions")
-    func capacity() {
-        let first = ExposureDecisionStore.record(.none)
+    func capacity() throws {
+        _ = ExposureHook { _ in }
+        let first = try #require(ExposureDecisionStore.record(.none))
         var last = first
         for _ in 0..<ExposureDecisionStore.capacity {
-            last = ExposureDecisionStore.record(.none)
+            last = try #require(ExposureDecisionStore.record(.none))
         }
 
         #expect(ExposureDecisionStore.find(first) == nil)

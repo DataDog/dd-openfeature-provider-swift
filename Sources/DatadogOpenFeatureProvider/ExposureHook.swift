@@ -45,6 +45,7 @@ public final class ExposureHook: Hook, @unchecked Sendable {
     internal init(_ callback: @escaping @Sendable (ExposureEvaluation) throws -> Void, logger: @escaping @Sendable () -> CoreLogger) {
         self.callback = callback
         self.logger = logger
+        ExposureDecisionStore.startRecording()
     }
 
     public func supportsFlagValueType(flagValueType: FlagValueType) -> Bool {
@@ -158,8 +159,9 @@ public struct ExposureEvaluation {
     ///
     /// Before the first context is set, the SDK can evaluate assignments cached for an earlier subject, and while a
     /// context change is in flight it still evaluates the previous subject, so this can differ from the OpenFeature
-    /// context. Without a decision from the SDK, for example for a failed evaluation, it is the OpenFeature context's
-    /// targeting key, or `nil` without a context.
+    /// context. The provider passes the SDK's decision only for an exposure or an evaluation with hook features. For
+    /// other evaluations, including failed ones, it is the OpenFeature context's targeting key, or `nil` without a
+    /// context.
     public let targetingKey: String?
 
     /// A copy of the OpenFeature evaluation context without the reserved `dd_assignment_token` attribute. When the SDK

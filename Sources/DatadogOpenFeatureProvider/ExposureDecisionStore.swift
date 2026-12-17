@@ -22,11 +22,27 @@ internal enum ExposureDecisionStore {
     private static var lastID: Int64 = 0
     private static var decisions: [Int64: FlagExposureDecision] = [:]
     private static var order: [Int64] = []
+    private static var isRecording = false
 
-    /// Records `decision` and returns its ID.
-    static func record(_ decision: FlagExposureDecision) -> Int64 {
+    /// Lets a test observe a process that never created an ``ExposureHook``, independently of other tests.
+    @TaskLocal static var recordingOverride: Bool?
+
+    /// Starts recording decisions. ``ExposureHook`` calls this when it is created. OpenFeature collects an
+    /// evaluation's hooks before it calls the provider, so a hook that reads a decision was created before the
+    /// provider recorded it. Until then, equal evaluations keep equal flag metadata.
+    static func startRecording() {
         lock.lock()
         defer { lock.unlock() }
+        isRecording = true
+    }
+
+    /// Records `decision` and returns its ID, or records nothing and returns `nil` until an ``ExposureHook`` exists.
+    static func record(_ decision: FlagExposureDecision) -> Int64? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard recordingOverride ?? isRecording else {
+            return nil
+        }
         lastID += 1
         decisions[lastID] = decision
         order.append(lastID)

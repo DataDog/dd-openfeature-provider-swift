@@ -154,8 +154,8 @@ public class DatadogProvider: FeatureProvider {
             return flagsClient.getDetails(key: key, defaultValue: defaultValue)
         }
         var details = result.details
-        if result.exposure.isExposure || !result.exposure.features.isEmpty {
-            let id = ExposureDecisionStore.record(result.exposure)
+        if result.exposure.isExposure || !result.exposure.features.isEmpty,
+           let id = ExposureDecisionStore.record(result.exposure) {
             details.flagMetadata[DatadogProviderMetadata.decisionID] = .int(Int(id))
         }
         return details
