@@ -83,6 +83,33 @@ internal struct FlagEvaluationTests {
         #expect(result.variant == "on")
         #expect(result.reason == "targeting_match")
     }
+
+    @Test("Every evaluation type forwards exactly consent and allocation metadata", arguments: [false, true])
+    func evaluationMetadataForEveryType(consent: Bool) throws {
+        let mockFlagsClient = DatadogFlagsClientMock()
+        mockFlagsClient.setupFlag(key: "bool-flag", value: AnyValue.bool(true), allocationKey: "alloc", observeFullEvaluationData: consent)
+        mockFlagsClient.setupFlag(key: "string-flag", value: AnyValue.string("on"), allocationKey: "alloc", observeFullEvaluationData: consent)
+        mockFlagsClient.setupFlag(key: "int-flag", value: AnyValue.int(42), allocationKey: "alloc", observeFullEvaluationData: consent)
+        mockFlagsClient.setupFlag(key: "double-flag", value: AnyValue.double(3.14), allocationKey: "alloc", observeFullEvaluationData: consent)
+        mockFlagsClient.setupFlag(
+            key: "object-flag",
+            value: AnyValue.dictionary(["enabled": .bool(true)]),
+            allocationKey: "alloc",
+            observeFullEvaluationData: consent
+        )
+
+        let provider = DatadogProvider(flagsClient: mockFlagsClient)
+        let expected: [String: FlagMetadataValue] = [
+            "__dd_observe_full_evaluation_data": .boolean(consent),
+            "allocationKey": .string("alloc"),
+        ]
+
+        #expect(try provider.getBooleanEvaluation(key: "bool-flag", defaultValue: false, context: nil).flagMetadata == expected)
+        #expect(try provider.getStringEvaluation(key: "string-flag", defaultValue: "", context: nil).flagMetadata == expected)
+        #expect(try provider.getIntegerEvaluation(key: "int-flag", defaultValue: 0, context: nil).flagMetadata == expected)
+        #expect(try provider.getDoubleEvaluation(key: "double-flag", defaultValue: 0.0, context: nil).flagMetadata == expected)
+        #expect(try provider.getObjectEvaluation(key: "object-flag", defaultValue: .null, context: nil).flagMetadata == expected)
+    }
 }
 
 @Suite("DatadogProvider Metadata & Configuration")
@@ -132,7 +159,7 @@ internal struct ProviderMetadataTests {
         #expect(result.value == true)
         #expect(result.variant == "on")
         #expect(result.reason == "targeting_match")
-        #expect(result.flagMetadata.isEmpty)
+        #expect(result.flagMetadata == ["__dd_observe_full_evaluation_data": .boolean(false)])
     }
 }
 

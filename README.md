@@ -6,12 +6,12 @@ This package provides a bridge between [OpenFeature](https://openfeature.dev/) a
 
 ## Requirements
 
-- **Xcode 26.0+ / Swift 6.2+ toolchain** for Swift Package Manager, required by Datadog SDK 3.23.0 (the provider continues to use Swift 5 language mode)
+- **Xcode 26.0+ / Swift 6.2+ toolchain** for Swift Package Manager, required by Datadog SDK 3.24.0 (the provider continues to use Swift 5 language mode)
 - **iOS 15.0+ / macOS 12.6+ / watchOS 9.0+ / tvOS 15.0+**
 
 ### Datadog SDK Version
 
-The upcoming provider 0.4.0 release requires Datadog SDK versions `>= 3.23.0, < 4.0.0`, the first release with subject authorization. Datadog SDK 3.23.0 requires Swift tools 6.2 (Xcode 26 or later) for Swift Package Manager. Its minimum platform versions are unchanged from provider 0.3.0.
+The upcoming provider 0.4.0 release requires Datadog SDK versions `>= 3.24.0, < 4.0.0`. Datadog SDK 3.23.0 is the first release with subject authorization, and 3.24.0 is the first with the exposure decisions that `ExposureHook` reads. Datadog SDK 3.24.0 requires Swift tools 6.2 (Xcode 26 or later) for Swift Package Manager. Its minimum platform versions are unchanged from provider 0.3.0.
 
 To keep using Xcode 16, stay on provider `>= 0.3.0, < 0.4.0` with Datadog SDK `>= 3.17.0, < 3.19.0`. See the [installation guide](INSTALLATION.md) for details.
 
@@ -172,6 +172,49 @@ await OpenFeatureAPI.shared.setEvaluationContextAndWait(evaluationContext: conte
 The Datadog SDK sends the token only as the `DD-Assignment-Token` assignment-request header. It excludes the reserved field from targeting, persistence, Datadog tracking, and diagnostics, and treats JWT contents as opaque. OpenFeature hooks can still access the original OpenFeature context, so scope token-bearing contexts to the Datadog provider instead of sharing them with providers that might forward context attributes.
 
 A usable token immediately prevents retained assignments for another targeting key from being evaluated. Same-subject assignments can remain available and become stale if refresh fails. Until a download succeeds or falls back to same-subject assignments, evaluations return OpenFeature `GENERAL` whenever no eligible same-subject assignments exist, including while the download is in progress, after an authorization rejection, and after a network failure. Do not treat `GENERAL` alone as an authorization rejection. When a context update fails without a same-subject fallback, OpenFeature 0.5.x sets its provider status to `error` and returns its own `GENERAL` error with the message `General error: unknown` without calling the provider. A successful download or eligible same-subject stale fallback ends the temporary boundary; later no-token updates use the native SDK's ordinary behavior. Include the appropriate token in each complete context update that requires authorization. See the Datadog Flags SDK documentation for token validation, fallback, and proxy requirements.
+
+### Exposures in your own data store
+
+Register `ExposureHook` to receive every evaluation of `DatadogProvider` with the exposure decision that the Datadog SDK uses for Datadog. Set `Flags.Configuration.trackExposures` to `false` to stop sending exposures to Datadog at the same time. OpenFeature calls no hook while its provider status is `notReady`, `error` or `fatal`, so the hook receives only evaluations that reach `DatadogProvider`.
+
+Keep `FlagsClient.Configuration.trackExposures` at its default, `true`, for a provider whose exposures you record. A provider created with `DatadogProvider(configuration: .init(trackExposures: false))` gives the hook no exposures: `isExposure` and `shouldSend` are `false` for all its evaluations. Only the SDK-wide `Flags.Configuration.trackExposures = false` stops the sends to Datadog and keeps the decisions for the hook.
+
+```swift
+let flagsConfig = Flags.Configuration(trackExposures: false)
+Flags.enable(with: flagsConfig)
+
+OpenFeatureAPI.shared.addHooks(hooks: ExposureHook { evaluation in
+    guard evaluation.shouldSend else {
+        return
+    }
+    exposureQueue.enqueue(
+        flag: evaluation.flagKey,
+        variant: evaluation.variant,
+        allocation: evaluation.allocationKey,
+        subject: evaluation.targetingKey,
+        holdoutKey: evaluation.features["holdout.key"]
+    )
+})
+```
+
+`ExposureEvaluation` has these members:
+
+| Member | Meaning |
+| --- | --- |
+| `isExposure` | A successful evaluation of an allocation that logs exposures, with a non-blank allocation key and variant, repeats included. |
+| `isCacheHit` | For an exposure, the client's exposure cache holds the same allocation, variant and split for the subject and flag. After an exposure of another assignment, or after the cache evicts the entry, the next exposure is new. |
+| `shouldSend` | A new exposure (`isExposure` and a cache miss). The Datadog write depends on `trackExposures` and the tracking consent. |
+| `features` | Features of the selected split for customer code, for example `holdout.key`, `holdout.assignment_group` and `holdout.should_include_in_holdout_analysis`. Values are `.string`, `.double` (whole numbers too) or `.boolean`. |
+| `targetingKey` | The subject whose assignments the Datadog SDK evaluated, as in the Datadog exposure. Before the first context is set, the SDK can evaluate assignments cached for an earlier subject, and while a context change is in flight it still evaluates the previous subject, so this can differ from the OpenFeature context. A context without a targeting key gives `""`, the subject id of the Datadog exposure. The provider passes the SDK's decision only for an exposure or an evaluation with hook features. For other evaluations, including failed ones, it is the OpenFeature context's targeting key, or `nil` without a context. |
+| `evaluationContext` | A copy of the OpenFeature context without the reserved `dd_assignment_token` attribute. When the SDK evaluated another subject, it holds only `targetingKey`. |
+| `flagKey`, `variant`, `allocationKey`, `errorCode` | The evaluation. A failed evaluation has a `nil` `variant` and `allocationKey`, and its `errorCode`. |
+
+- Register the hook on `OpenFeatureAPI.shared` or on a client, before the first evaluation. The SDK records exposures whether or not a hook is registered, so a hook registered later reports repeats of earlier exposures as cache hits. It reports evaluations of `DatadogProvider` and skips other providers, with one warning.
+- The callback runs synchronously in the hook's `finally` stage, on the thread that evaluated the flag, including the main thread. Several threads can call it at the same time, so it must be thread-safe. Keep it short and move I/O to another queue. An evaluation inside the callback calls the hook again, so avoid unbounded recursion.
+- The hook catches an error thrown by the callback and leaves the evaluation unchanged. It logs the first error as a warning and later errors at debug level. Swift runtime traps, such as a failed force unwrap, stop the app as usual.
+- Each `FlagsClient` deduplicates exposures in memory, for up to 5,000 subject and flag pairs. After the app restarts, the first evaluation of a flag is a new exposure.
+- The SDK records each exposure when the flag resolves, for Datadog and for the hook. OpenFeature Swift hooks are non-throwing, so the result that the provider returns is final.
+- Flag metadata carries the split features as `__dd_feature.<key>` entries, next to `allocationKey`. The `__dd_feature.` prefix is the stable contract. The `__dd_exposure_decision` entry identifies the evaluation's exposure decision for the hook; it is internal and its value can change. The provider adds it only after an `ExposureHook` is created, and its value differs for each evaluation, so leave it out when you compare `FlagEvaluationDetails` values or copy flag metadata elsewhere.
 
 ## Contributing
 
