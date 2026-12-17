@@ -367,6 +367,7 @@ struct ExposureHookEndToEndTests {
         (FlagEvaluationError.flagNotFound, ErrorCode.flagNotFound),
         (.typeMismatch, .typeMismatch),
         (.general, .general),
+        (.parseError, .parseError),
     ])
     func nativeErrorReachesTheHook(error: FlagEvaluationError, expected: ErrorCode) async throws {
         let recorder = EvaluationRecorder()

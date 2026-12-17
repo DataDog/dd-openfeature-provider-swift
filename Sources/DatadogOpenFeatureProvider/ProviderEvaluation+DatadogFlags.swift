@@ -124,6 +124,8 @@ private extension FlagDetails {
             return .generalError(
                 message: "Flag assignments are not available for the current subject. The download can be in progress, rejected, or failed."
             )
+        case .parseError:
+            return .parseError(message: "The flag assignment cannot be parsed.")
         @unknown default:
             // Later native SDKs in the supported range can add cases.
             return .generalError(message: "Flag evaluation failed.")
