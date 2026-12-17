@@ -6,14 +6,14 @@ The requirements and installation examples below apply to the upcoming 0.4.0 rel
 
 ## Requirements
 
-- **Xcode 26.0+ / Swift 6.2+ toolchain** for Swift Package Manager, required by Datadog SDK 3.23.0 (the provider continues to use Swift 5 language mode)
+- **Xcode 26.0+ / Swift 6.2+ toolchain** for Swift Package Manager, required by Datadog SDK 3.24.0 (the provider continues to use Swift 5 language mode)
 - **Platform Support:**
   - **Swift Package Manager**: iOS 15.0+, macOS 12.6+, watchOS 9.0+, tvOS 15.0+
 - **Dependencies:**
-  - Datadog SDK: `>= 3.23.0, < 4.0.0`
+  - Datadog SDK: `>= 3.24.0, < 4.0.0`
   - OpenFeature Swift SDK: 0.3.1
 
-If your app also declares the Datadog SDK directly, its dependency requirement must overlap `>= 3.23.0, < 4.0.0`.
+If your app also declares the Datadog SDK directly, its dependency requirement must overlap `>= 3.24.0, < 4.0.0`.
 
 ### Xcode 16
 

@@ -253,6 +253,7 @@ internal struct ProviderEvaluationEdgeCaseTests {
                 "General error: Flag assignments are not available for the current subject. The download can be in progress, rejected, or failed."
             ),
             (.invalidContext, .invalidContext, "Invalid or missing context"),
+            (.parseError, .parseError, "Parse error: The flag assignment cannot be parsed."),
         ]
         for (error, expectedCode, expectedMessage) in cases {
             // A native reason must not replace the OpenFeature error reason.
