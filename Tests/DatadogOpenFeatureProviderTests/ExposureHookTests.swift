@@ -192,7 +192,11 @@ struct ExposureHookEndToEndTests {
 
         let details = client.getBooleanDetails(key: "flag", defaultValue: false)
 
-        #expect(details.flagMetadata == ["allocationKey": .string("allocation"), "__dd_feature.holdout.key": .string("h-1")])
+        #expect(details.flagMetadata == [
+            "__dd_observe_full_evaluation_data": .boolean(false),
+            "allocationKey": .string("allocation"),
+            "__dd_feature.holdout.key": .string("h-1"),
+        ])
     }
 
     @Test("An exposure carries its decision ID in the flag metadata")

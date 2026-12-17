@@ -5,6 +5,7 @@
  */
 
 import Foundation
+@_spi(Internal)
 import DatadogFlags
 import OpenFeature
 
@@ -96,9 +97,10 @@ extension ProviderEvaluation where T == Value {
 }
 
 extension FlagDetails {
-    /// The allocation key and the split features for customer code (`__dd_feature.<key>`).
+    /// The evaluation-time consent, the allocation key and the split features for customer code (`__dd_feature.<key>`).
     var providerMetadata: [String: FlagMetadataValue] {
         var metadata = flagMetadata.compactMapValues(FlagMetadataValue.init(splitFeature:))
+        metadata["__dd_observe_full_evaluation_data"] = .boolean(observeFullEvaluationData)
         if let allocationKey {
             metadata[DatadogProviderMetadata.allocationKey] = .string(allocationKey)
         }

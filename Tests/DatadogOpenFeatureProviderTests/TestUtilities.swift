@@ -5,6 +5,7 @@
  */
 
 import Foundation
+@_spi(Internal)
 import DatadogFlags
 @testable import DatadogOpenFeatureProvider
 
@@ -16,6 +17,8 @@ internal class DatadogFlagsClientMock: FlagsClientProtocol {
         let value: AnyValue
         let variant: String?
         let reason: String?
+        let allocationKey: String?
+        let observeFullEvaluationData: Bool
     }
 
     private var flags: [String: FlagData] = [:]
@@ -34,8 +37,21 @@ internal class DatadogFlagsClientMock: FlagsClientProtocol {
 
     var state: FlagsStateObservable { mockStateManager }
 
-    func setupFlag(key: String, value: AnyValue, variant: String? = nil, reason: String? = nil) {
-        flags[key] = FlagData(value: value, variant: variant, reason: reason)
+    func setupFlag(
+        key: String,
+        value: AnyValue,
+        variant: String? = nil,
+        reason: String? = nil,
+        allocationKey: String? = nil,
+        observeFullEvaluationData: Bool = false
+    ) {
+        flags[key] = FlagData(
+            value: value,
+            variant: variant,
+            reason: reason,
+            allocationKey: allocationKey,
+            observeFullEvaluationData: observeFullEvaluationData
+        )
     }
 
     func setEvaluationContext(_ context: FlagsEvaluationContext, completion: @escaping (Result<Void, FlagsError>) -> Void) {
@@ -50,13 +66,16 @@ internal class DatadogFlagsClientMock: FlagsClientProtocol {
     func getDetails<T>(key: String, defaultValue: T) -> FlagDetails<T> where T: Equatable, T: FlagValue {
         if let flag = flags[key] {
             if let value = convertAnyValueToType(flag.value, as: T.self) {
-                return FlagDetails(
+                var details = FlagDetails(
                     key: key,
                     value: value,
                     variant: flag.variant,
                     reason: flag.reason,
-                    error: nil
+                    error: nil,
+                    allocationKey: flag.allocationKey
                 )
+                details.observeFullEvaluationData = flag.observeFullEvaluationData
+                return details
             }
         }
         return FlagDetails(

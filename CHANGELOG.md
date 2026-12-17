@@ -11,6 +11,7 @@
 - [CHANGED] `getBooleanEvaluation`, `getStringEvaluation`, `getIntegerEvaluation`, `getDoubleEvaluation`, and `getObjectEvaluation` now throw when the native evaluation returns an error. Through `OpenFeatureAPI` 0.3.x, these evaluations now run `error` hooks instead of `after` hooks.
 - [FEATURE] Add `DatadogProvider(configuration:name:core:)` to configure the native Flags client, including per-subject evaluation telemetry opt-out. Flag evaluation and experiment exposures are preserved.
 - [FEATURE] Support the native SDK's experimentation opt-out modes through provider configuration and flag selection through `Flags.Configuration`.
+- [FEATURE] Add the native SDK's evaluation-time `observeFullEvaluationData` decision to OpenFeature `flagMetadata` as the boolean `__dd_observe_full_evaluation_data` on successful evaluations. The value is informational. The native SDK alone decides and emits flag-evaluation telemetry. `flagMetadata` is therefore no longer empty when a flag has no allocation key.
 - [CHANGED] Map the native `parseError` evaluation error of Datadog SDK 3.24.0 to OpenFeature `PARSE_ERROR`.
 - [FIXED] Translate native evaluation errors from direct provider calls into OpenFeature errors, including invalid experimentation context and missing flags.
 - [FIXED] Keep the provider ready when an older context update fails with `invalidResponse` after a newer update succeeded.
