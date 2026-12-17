@@ -1,6 +1,6 @@
 # Unreleased
 
-- [CHANGED] Require OpenFeature Swift SDK `>= 0.5.0, < 0.6.0`. Replace `MutableContext` and `MutableStructure` with `ImmutableContext` and `ImmutableStructure`. `observe()` events now carry optional `ProviderEventDetails`, for example `.ready()` instead of `.ready`.
+- [CHANGED] Require OpenFeature Swift SDK `>= 0.5.0, < 0.6.0`. Replace `MutableContext` and `MutableStructure` with `ImmutableContext` and `ImmutableStructure`. `ProviderEvent` cases now carry optional `ProviderEventDetails`: compare with `.ready()` instead of `.ready`, and match `case .error(let details)` instead of `.error(errorCode:message:)`. Apps that must stay on OpenFeature 0.3.x must remain on provider `>= 0.3.0, < 0.4.0`.
 - [FEATURE] Support subject-authorized assignment downloads through the reserved `dd_assignment_token` evaluation-context attribute and surface subject-authorization evaluation failures as OpenFeature `GENERAL` errors.
 - [FEATURE] `ExposureHook`, an OpenFeature hook that receives every `DatadogProvider` evaluation with the exposure decision that the Datadog SDK uses for Datadog, including `isExposure`, `isCacheHit`, `shouldSend` and the split features for customer code.
 - [FEATURE] Flag metadata carries the split features for customer code as `__dd_feature.<key>` entries.

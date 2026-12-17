@@ -15,6 +15,8 @@ The requirements and installation examples below apply to the upcoming 0.4.0 rel
 
 If your app also declares the Datadog SDK directly, its dependency requirement must overlap `>= 3.24.0, < 4.0.0`.
 
+If your app also declares the OpenFeature Swift SDK directly, its dependency requirement must overlap `>= 0.5.0, < 0.6.0`.
+
 ### Xcode 16
 
 Datadog SDK 3.19.0 and later require Swift tools 6.2 (Xcode 26 or later) for Swift Package Manager. Apps that must build with Xcode 16 and Swift 6.0 must stay on provider `>= 0.3.0, < 0.4.0` and select Datadog SDK `>= 3.17.0, < 3.19.0`, for example `.package(url: "https://github.com/DataDog/dd-sdk-ios.git", exact: "3.17.0")`. Provider 0.3.x does not support subject authorization.
