@@ -11,8 +11,12 @@ import DatadogFlags
 @testable import DatadogOpenFeatureProvider
 
 /// Measures the OpenFeature client evaluation path. It prints the results and has no time limit,
-/// so slow CI hosts do not fail it. NOTES.md records the results.
-@Suite("DatadogProvider Evaluation Benchmark")
+/// so slow CI hosts do not fail it. It runs only when `DD_RUN_BENCHMARKS` is set, for example
+/// `DD_RUN_BENCHMARKS=1 swift test --filter EvaluationBenchmarkTests`.
+@Suite(
+    "DatadogProvider Evaluation Benchmark",
+    .enabled(if: ProcessInfo.processInfo.environment["DD_RUN_BENCHMARKS"] != nil)
+)
 internal struct EvaluationBenchmarkTests {
     @Test("1,000 mixed evaluations through OpenFeatureClient")
     func mixedEvaluations() async throws {

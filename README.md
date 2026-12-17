@@ -19,7 +19,7 @@ For apps targeting iOS 14, tvOS 14, or watchOS 8, use provider `>= 0.2.2, < 0.3.
 
 ### OpenFeature SDK Version
 
-Swift Package Manager uses OpenFeature Swift SDK `>= 0.7.1, < 0.8.0`. The provider depends only on the `OpenFeature` product, not on `OpenFeatureSwiftLog`. OpenFeature 0.6.0 and later require iOS 15, macOS 12, watchOS 8, and tvOS 15, all below the provider's minimums. Build evaluation contexts with `ImmutableContext` and `ImmutableStructure`. OpenFeature 0.4.0 removed `MutableContext`.
+Swift Package Manager uses OpenFeature Swift SDK `>= 0.7.1, < 0.8.0`. The provider depends only on the `OpenFeature` product, not on `OpenFeatureSwiftLog`. OpenFeature 0.6.0 and later require iOS 15, macOS 12, watchOS 8, and tvOS 15, all at or below the provider's minimums. Build evaluation contexts with `ImmutableContext` and `ImmutableStructure`. OpenFeature 0.4.0 removed `MutableContext`.
 
 ## Installation
 

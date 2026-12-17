@@ -21,8 +21,9 @@ public class DatadogProvider: FeatureProvider {
 
     /// Owns the OpenFeature `status` and the events that `observe()` publishes.
     private let statusTracker = ProviderStatusTracker()
-    /// Serializes the check and the send in `send(_:)`, so that native state callbacks and
-    /// context-update completions cannot interleave.
+    /// Guards `stateListener`, `isInitializing`, `lifecycleGeneration`, `ignoresNativeStateReplay`,
+    /// and `pendingContextUpdates`, and serializes every status change, so that native state
+    /// callbacks and context-update completions cannot interleave.
     private let eventLock = NSLock()
     /// Forwards native state changes after `initialize` starts. The provider retains it, because
     /// the native client holds listeners weakly.
@@ -30,6 +31,12 @@ public class DatadogProvider: FeatureProvider {
     private var isInitializing = false
     /// Increases on each `shutdown`. Work that started before a shutdown does not change the status.
     private var lifecycleGeneration: UInt64 = 0
+    /// `true` while `addListener` replays the native state that existed before `initialize`
+    /// applied its context. That state can describe a previous context.
+    private var ignoresNativeStateReplay = false
+    /// The number of `onContextSet` updates that have not completed. Their completions report
+    /// the outcome, so the provider does not forward the native `.ready` or `.error` meanwhile.
+    private var pendingContextUpdates = 0
 
     public init(
         name: String = FlagsClient.defaultName,
@@ -70,12 +77,16 @@ public class DatadogProvider: FeatureProvider {
         Future { [self] promise in
             let generation = eventLock.withLock {
                 isInitializing = true
+                if initialContext != nil {
+                    // A status from an earlier context does not describe this one.
+                    statusTracker.reset()
+                }
                 return lifecycleGeneration
             }
-            startObservingNativeState()
+            startObservingNativeState(ignoringReplay: initialContext != nil)
             guard let initialContext else {
                 // Without a context, the native client has nothing to fetch. Report ready, as
-                // OpenFeature 0.5.x and earlier did, unless the native state already set a status.
+                // provider 0.3.0 did, unless the native state already set a status.
                 finishInitializing(with: .ready(), generation: generation, onlyIfNotReady: true)
                 promise(.success(()))
                 return
@@ -98,18 +109,21 @@ public class DatadogProvider: FeatureProvider {
 
     public func onContextSet(oldContext: EvaluationContext?, newContext: EvaluationContext) -> Future<Void, Never> {
         Future { [self] promise in
-            let generation = eventLock.withLock { lifecycleGeneration }
+            let generation = eventLock.withLock {
+                pendingContextUpdates += 1
+                return lifecycleGeneration
+            }
             setEvaluationContext(newContext) { outcome in
                 switch outcome {
                 case .updated:
-                    self.send(.contextChanged(), generation: generation)
+                    self.finishContextUpdate(with: .contextChanged(), generation: generation)
                 case .staleFallback:
-                    self.send(.stale(), generation: generation)
+                    self.finishContextUpdate(with: .stale(), generation: generation)
                 case .superseded:
                     // A newer update succeeded and reported its own outcome.
-                    break
+                    self.finishContextUpdate(with: nil, generation: generation)
                 case .failed(let error):
-                    self.send(.error(Self.eventDetails(for: error)), generation: generation)
+                    self.finishContextUpdate(with: .error(Self.eventDetails(for: error)), generation: generation)
                 }
                 promise(.success(()))
             }
@@ -167,34 +181,29 @@ public class DatadogProvider: FeatureProvider {
                 }
                 completion(.updated)
             case .failure(let error):
-                // Reading `state.currentState` here relies on a load-bearing ordering
-                // guarantee: upstream `FlagsRepository.setEvaluationContext` updates the
-                // state (to `.stale` or `.error`) *before* invoking this failure
-                // completion. Verified against dd-sdk-ios 3.11.0 and, for subject-authorization
-                // rejections, 3.23.0. A refactor on either side
-                // that reorders the state update relative to the callback would silently
+                // Reading `state.currentState` relies on an ordering guarantee: in dd-sdk-ios
+                // 3.23.0, `FlagsRepository.setEvaluationContext` sets the state (`.stale` or
+                // `.error`) before it calls the failure completion, for fetch failures, the
+                // initialization timeout, and invalid contexts. A change to that order would
                 // break this check.
                 //
-                // This also assumes context-set calls do not overlap: `currentState` is
-                // global to the client, so a concurrent `setEvaluationContext` could leave
-                // it reflecting the other call's outcome. Since 0.6.0, `OpenFeatureAPI` does
-                // not wait for one `onContextSet` future to resolve before it starts the next
-                // one, so overlapping updates can read each other's outcome here. The
-                // superseded `invalidResponse` branch below handles one such case. Tracked in
-                // FFL-3904.
+                // `currentState` is global to the native client. Since OpenFeature 0.6.0,
+                // `OpenFeatureAPI` does not wait for an `onContextSet` future before it starts
+                // the next one, so overlapping updates can read each other's outcome here. The
+                // superseded branch below handles a failure that a newer success replaced.
                 let state = flagsClient.state.currentState
                 if state == .stale {
                     // The client fell back to cached flags, so the provider stays usable with
-                    // status `.stale` (matches Android).
+                    // status `.stale`.
                     completion(.staleFallback)
-                } else if case .invalidResponse = error,
-                          state == .ready || state == .reconciling,
+                } else if state == .ready || state == .reconciling,
                           self.isSuperseded(requestID) {
-                    // The native SDK reports `invalidResponse` for a response that a newer
-                    // request already replaced. A newer context update succeeded, so this
-                    // older failure must not move the OpenFeature provider to `.error`.
-                    // The client is `.ready`, or `.reconciling` when a third update is in
-                    // flight. That third update reports its own outcome.
+                    // A newer context update succeeded. The native SDK does not change its
+                    // state for the failure of an older request (for example `invalidResponse`
+                    // for a replaced response, or a late network error), so this failure must
+                    // not move the OpenFeature provider to `.error`. The client is `.ready`, or
+                    // `.reconciling` when a third update is in flight. That third update
+                    // reports its own outcome.
                     completion(.superseded)
                 } else {
                     completion(.failed(error))
@@ -209,17 +218,23 @@ public class DatadogProvider: FeatureProvider {
 
     // MARK: - Status and events
 
-    private func startObservingNativeState() {
+    private func startObservingNativeState(ignoringReplay: Bool) {
         let listener: ProviderStateListener? = eventLock.withLock {
             guard stateListener == nil else {
                 return nil
             }
             let listener = ProviderStateListener(provider: self)
             stateListener = listener
+            ignoresNativeStateReplay = ignoringReplay
             return listener
         }
-        // `addListener` calls back at once with the current native state.
-        listener.map { flagsClient.state.addListener($0) }
+        guard let listener else {
+            return
+        }
+        // `addListener` calls back at once with the current native state. With an initial
+        // context, that state can belong to a previous context, so the provider ignores it.
+        flagsClient.state.addListener(listener)
+        eventLock.withLock { ignoresNativeStateReplay = false }
     }
 
     private func finishInitializing(with event: ProviderEvent?, generation: UInt64, onlyIfNotReady: Bool = false) {
@@ -237,10 +252,14 @@ public class DatadogProvider: FeatureProvider {
 
     fileprivate func nativeStateDidChange(_ state: FlagsClientState, from listener: ProviderStateListener) {
         eventLock.withLock {
-            // Ignore a callback that arrives after `shutdown` removed this listener.
-            guard listener === stateListener else {
+            // Ignore a callback that arrives after `shutdown` removed this listener, and the
+            // replay of a previous context's state.
+            guard listener === stateListener, !ignoresNativeStateReplay else {
                 return
             }
+            // While an `onContextSet` update runs, its completion reports `.contextChanged` or
+            // a detailed `.error`. The native `.ready` or `.error` would duplicate it.
+            let contextUpdateReportsOutcome = pendingContextUpdates > 0 && !isInitializing
             switch state {
             case .notReady:
                 // OpenFeature has no event for this state.
@@ -252,20 +271,26 @@ public class DatadogProvider: FeatureProvider {
                     sendLocked(.reconciling())
                 }
             case .ready:
-                sendLocked(.ready())
+                if !contextUpdateReportsOutcome {
+                    sendLocked(.ready())
+                }
             case .stale:
                 sendLocked(.stale())
             case .error:
                 // `FlagsClientState` carries no error payload, so this event has no code or
-                // message. The failed context update sends a second event with details.
-                sendLocked(.error())
+                // message. A failed context update sends an event with details.
+                if !contextUpdateReportsOutcome {
+                    sendLocked(.error())
+                }
             }
         }
     }
 
-    private func send(_ event: ProviderEvent, generation: UInt64) {
+    private func finishContextUpdate(with event: ProviderEvent?, generation: UInt64) {
         eventLock.withLock {
-            guard generation == lifecycleGeneration else {
+            pendingContextUpdates -= 1
+            // An update that started before a `shutdown` does not change the status.
+            guard let event, generation == lifecycleGeneration else {
                 return
             }
             sendLocked(event)
