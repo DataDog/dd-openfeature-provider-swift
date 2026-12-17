@@ -87,7 +87,7 @@ public final class ExposureHook: Hook, @unchecked Sendable {
         if let context, targetingKey == contextTargetingKey {
             evaluationContext = Self.callbackContext(context)
         } else {
-            evaluationContext = targetingKey.map { MutableContext(targetingKey: $0) }
+            evaluationContext = targetingKey.map { ImmutableContext(targetingKey: $0) }
         }
         let evaluation = ExposureEvaluation(
             flagKey: flagKey,
@@ -114,7 +114,7 @@ public final class ExposureHook: Hook, @unchecked Sendable {
             return copy
         }
         let attributes = copy.asMap().filter { $0.key != assignmentTokenAttribute }
-        return MutableContext(targetingKey: copy.getTargetingKey(), structure: MutableStructure(attributes: attributes))
+        return ImmutableContext(targetingKey: copy.getTargetingKey(), structure: ImmutableStructure(attributes: attributes))
     }
 
     private static let assignmentTokenAttribute = "dd_assignment_token"

@@ -306,9 +306,9 @@ internal struct ProviderEvaluationEdgeCaseTests {
     func providerEvaluationWithContext() async throws {
         // Note: Context is created but not passed to ProviderEvaluation since
         // it's handled at a higher level in the OpenFeature architecture
-        _ = MutableContext(
+        _ = ImmutableContext(
             targetingKey: "user123",
-            structure: MutableStructure(attributes: [
+            structure: ImmutableStructure(attributes: [
                 "plan": Value.string("premium"),
                 "region": Value.string("us-east"),
             ])

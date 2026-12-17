@@ -58,7 +58,7 @@ final class EvaluationTelemetryLocalIntakeTests: XCTestCase {
             let api = OpenFeatureAPI()
             defer { api.clearProvider() }
             let cutoff = "2026-11-12T12:00:00Z"
-            let context = MutableContext(targetingKey: "subject", structure: MutableStructure(attributes: ["dd_experimentation_opt_out_at": .string(cutoff)]))
+            let context = ImmutableContext(targetingKey: "subject", structure: ImmutableStructure(attributes: ["dd_experimentation_opt_out_at": .string(cutoff)]))
             await api.setProviderAndWait(provider: provider, initialContext: context)
             let details = api.getClient().getBooleanDetails(key: "local-flag", defaultValue: false)
             XCTAssertTrue(details.value)
@@ -70,7 +70,7 @@ final class EvaluationTelemetryLocalIntakeTests: XCTestCase {
             let targeting = try XCTUnwrap(subject["targeting_attributes"] as? [String: Any])
             XCTAssertEqual(targeting["dd_experimentation_opt_out_at"] as? String, cutoff)
             let reused = DatadogProvider(configuration: .init(experimentationOptOutMode: .disabled), core: core)
-            let nextContext = MutableContext(targetingKey: "reused-subject", structure: MutableStructure(attributes: ["dd_experimentation_opt_out_at": .string(cutoff)]))
+            let nextContext = ImmutableContext(targetingKey: "reused-subject", structure: ImmutableStructure(attributes: ["dd_experimentation_opt_out_at": .string(cutoff)]))
             try await reused.onContextSet(oldContext: context, newContext: nextContext)
             XCTAssertEqual(server.assignmentCount, 2)
             let reusedAttributes = try assignmentAttributes(server)
@@ -94,7 +94,7 @@ final class EvaluationTelemetryLocalIntakeTests: XCTestCase {
         defer { Datadog.internalFlushAndDeinitialize(instanceName: instanceName) }
         Flags.enable(with: .init(customFlagsEndpoint: try server.url("assignments"), customEvaluationEndpoint: try server.url("evaluations")), in: core)
         let provider = DatadogProvider(configuration: .init(experimentationOptOutMode: .immediate), core: core)
-        let context = MutableContext(targetingKey: "subject", structure: MutableStructure(attributes: ["dd_experimentation_opt_out_at": .boolean(true)]))
+        let context = ImmutableContext(targetingKey: "subject", structure: ImmutableStructure(attributes: ["dd_experimentation_opt_out_at": .boolean(true)]))
         do {
             try await provider.initialize(initialContext: context)
             XCTFail("Malformed experimentation timestamps must fail initialization")
@@ -266,7 +266,7 @@ final class EvaluationTelemetryLocalIntakeTests: XCTestCase {
         defer { api.clearProvider() }
         var attributes: [String: Value] = ["plan": .string("standard")]
         attributes["dd_evaluation_telemetry_opt_out"] = value
-        let context = MutableContext(targetingKey: "local-user", structure: MutableStructure(attributes: attributes))
+        let context = ImmutableContext(targetingKey: "local-user", structure: ImmutableStructure(attributes: attributes))
         await api.setProviderAndWait(provider: provider, initialContext: context)
         XCTAssertEqual(api.getProviderStatus(), .ready)
         let client = api.getClient()
@@ -444,8 +444,8 @@ final class EvaluationTelemetryLocalIntakeTests: XCTestCase {
         XCTAssertEqual(try server.events(at: "exposures").count, 2)
     }
 
-    private func context(_ value: Value, subject: String = "local-user") -> MutableContext {
-        MutableContext(targetingKey: subject, structure: MutableStructure(attributes: ["dd_evaluation_telemetry_opt_out": value]))
+    private func context(_ value: Value, subject: String = "local-user") -> ImmutableContext {
+        ImmutableContext(targetingKey: subject, structure: ImmutableStructure(attributes: ["dd_evaluation_telemetry_opt_out": value]))
     }
 }
 

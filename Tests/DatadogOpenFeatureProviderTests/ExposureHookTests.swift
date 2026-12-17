@@ -121,7 +121,7 @@ private final class ReevaluatingHook: Hook, @unchecked Sendable {
 /// Each test uses its own `OpenFeatureAPI`, so no OpenFeature state is shared with other suites.
 @Suite("ExposureHook end to end")
 struct ExposureHookEndToEndTests {
-    private static let goldContext = MutableContext(targetingKey: "user-1", structure: MutableStructure(attributes: ["tier": .string("gold")]))
+    private static let goldContext = ImmutableContext(targetingKey: "user-1", structure: ImmutableStructure(attributes: ["tier": .string("gold")]))
 
     private func makeClient(
         _ native: DatadogFlagsClientMock,
@@ -320,9 +320,9 @@ struct ExposureHookEndToEndTests {
     @Test("The callback context omits the assignment token, which still reaches the SDK")
     func callbackContextOmitsAssignmentToken() async throws {
         let native = exposureMock(.exposure(cacheHit: false))
-        let context = MutableContext(
+        let context = ImmutableContext(
             targetingKey: "user-1",
-            structure: MutableStructure(attributes: ["dd_assignment_token": .string("jwt"), "tier": .string("gold")])
+            structure: ImmutableStructure(attributes: ["dd_assignment_token": .string("jwt"), "tier": .string("gold")])
         )
         let recorder = EvaluationRecorder()
         let client = await makeClient(native, hooks: ExposureHook { recorder.record($0) }, context: context)
@@ -344,7 +344,7 @@ struct ExposureHookEndToEndTests {
         let client = await makeClient(
             exposureMock(.exposure(cacheHit: false, targetingKey: "")),
             hooks: ExposureHook { recorder.record($0) },
-            context: MutableContext()
+            context: ImmutableContext()
         )
 
         _ = client.getBooleanDetails(key: "flag", defaultValue: false)
@@ -445,7 +445,7 @@ struct ExposureHookDecisionLookupTests {
             variant: errorCode == nil ? "on" : nil,
             flagMetadata: metadata,
             errorCode: errorCode,
-            context: targetingKey.map { MutableContext(targetingKey: $0) },
+            context: targetingKey.map { ImmutableContext(targetingKey: $0) },
             providerName: provider
         )
     }
@@ -491,10 +491,10 @@ struct ExposureHookDecisionLookupTests {
     func contextCopy() {
         let recorder = EvaluationRecorder()
         let hook = ExposureHook { recorder.record($0) }
-        let context = MutableContext(targetingKey: "A")
+        let context = MutableTestContext(targetingKey: "A")
 
         hook.handle(flagKey: "flag", variant: "on", flagMetadata: [:], errorCode: nil, context: context, providerName: "datadog")
-        context.setTargetingKey(targetingKey: "changed")
+        context.targetingKey = "changed"
 
         #expect(recorder.all.first?.evaluationContext?.getTargetingKey() == "A")
     }
@@ -537,7 +537,7 @@ struct ExposureHookDecisionLookupTests {
                 variant: evaluation?.variant,
                 flagMetadata: evaluation?.flagMetadata ?? [:],
                 errorCode: nil,
-                context: MutableContext(targetingKey: "A"),
+                context: ImmutableContext(targetingKey: "A"),
                 providerName: "datadog"
             )
         }
@@ -558,4 +558,16 @@ struct ExposureHookNativeErrorTests {
         #expect(evaluation.errorCode == nil)
         #expect(evaluation.reason == "TARGETING_MATCH")
     }
+}
+
+/// OpenFeature 0.5.0 has no mutable context, so this test-only context checks that `ExposureHook` copies the context.
+private final class MutableTestContext: EvaluationContext {
+    var targetingKey: String
+    init(targetingKey: String) { self.targetingKey = targetingKey }
+    func getTargetingKey() -> String { targetingKey }
+    func deepCopy() -> EvaluationContext { MutableTestContext(targetingKey: targetingKey) }
+    func keySet() -> Set<String> { [] }
+    func getValue(key: String) -> Value? { nil }
+    func asMap() -> [String: Value] { [:] }
+    func asObjectMap() -> [String: AnyHashable?] { [:] }
 }

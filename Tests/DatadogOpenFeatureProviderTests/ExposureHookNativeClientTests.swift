@@ -27,7 +27,7 @@ final class ExposureHookNativeClientTests: XCTestCase {
         Flags.enable(with: .init(customFlagsEndpoint: try server.url("assignments"), customExposureEndpoint: try server.url("exposures")), in: core)
         let api = OpenFeatureAPI()
         defer { api.clearProvider() }
-        await api.setProviderAndWait(provider: DatadogProvider(core: core), initialContext: MutableContext(targetingKey: "local-user"))
+        await api.setProviderAndWait(provider: DatadogProvider(core: core), initialContext: ImmutableContext(targetingKey: "local-user"))
         let recorder = EvaluationRecorder()
         let client = api.getClient()
         client.addHooks(ExposureHook { recorder.record($0) })

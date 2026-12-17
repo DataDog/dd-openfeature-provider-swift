@@ -19,7 +19,7 @@ For apps targeting iOS 14, tvOS 14, or watchOS 8, use provider `>= 0.2.2, < 0.3.
 
 ### OpenFeature SDK Version
 
-Swift Package Manager uses OpenFeature Swift SDK 0.3.1, the first release with watchOS and tvOS support. OpenFeature 0.4 and later require compatibility changes that will be handled separately.
+Swift Package Manager uses OpenFeature Swift SDK `>= 0.5.0, < 0.6.0`. Build evaluation contexts with `ImmutableContext` and `ImmutableStructure`. OpenFeature 0.4.0 removed `MutableContext`.
 
 ## Installation
 
@@ -72,7 +72,7 @@ let flagsConfig = Flags.Configuration()
 Flags.enable(with: flagsConfig)
 
 // 2. Create user context for targeting
-let context = MutableContext(targetingKey: "user123")
+let context = ImmutableContext(targetingKey: "user123")
 
 // 3. Create and register the OpenFeature provider
 let provider = DatadogProvider()
@@ -91,9 +91,9 @@ Enable the control when creating the provider:
 
 ```swift
 let provider = DatadogProvider(configuration: .init(enableEvaluationTelemetryOptOutParameter: true))
-let context = MutableContext(
+let context = ImmutableContext(
     targetingKey: "user123",
-    structure: MutableStructure(attributes: [
+    structure: ImmutableStructure(attributes: [
         "dd_evaluation_telemetry_opt_out": .boolean(true)
     ])
 )
@@ -132,9 +132,9 @@ After enabling Flags, configure the provider with a native experimentation opt-o
 let provider = DatadogProvider(configuration: .init(
     experimentationOptOutMode: .immediate
 ))
-let context = MutableContext(
+let context = ImmutableContext(
     targetingKey: "user123",
-    structure: MutableStructure(attributes: [
+    structure: ImmutableStructure(attributes: [
         "dd_experimentation_opt_out_at": .string("2026-11-12T12:00:00Z")
     ])
 )
@@ -148,7 +148,7 @@ Ordinary feature allocations remain available. Experimentation opt-out does not 
 Supply a timestamp string in the [native SDK's supported format](https://github.com/DataDog/dd-sdk-ios/blob/3.22.0/DatadogFlags/Sources/Models/FlagsEvaluationContext.swift).
 In an enabled mode, malformed timestamps fail context initialization or refresh without sending an assignment request.
 Direct provider evaluation methods translate native errors, including `.invalidContext`, into OpenFeature errors.
-OpenFeature 0.3.x handles a failed context initialization or refresh by setting the provider status to `.error`.
+OpenFeature 0.5.x handles a failed context initialization or refresh by setting the provider status to `.error`.
 Subsequent OpenFeature client evaluations return the application default with `.general`, without calling the provider's evaluation methods.
 Reusing a named native client retains its original mode and configuration.
 
@@ -159,9 +159,9 @@ This capability requires Datadog SDK 3.23.0 or later, which the provider's depen
 For protected environments, obtain a JWT from your backend and include it in the complete OpenFeature context update:
 
 ```swift
-let context = MutableContext(
+let context = ImmutableContext(
     targetingKey: "user-123",
-    structure: MutableStructure(attributes: [
+    structure: ImmutableStructure(attributes: [
         "country": .string("US"),
         "dd_assignment_token": .string(jwtFromYourBackend)
     ])
@@ -171,7 +171,7 @@ await OpenFeatureAPI.shared.setEvaluationContextAndWait(evaluationContext: conte
 
 The Datadog SDK sends the token only as the `DD-Assignment-Token` assignment-request header. It excludes the reserved field from targeting, persistence, Datadog tracking, and diagnostics, and treats JWT contents as opaque. OpenFeature hooks can still access the original OpenFeature context, so scope token-bearing contexts to the Datadog provider instead of sharing them with providers that might forward context attributes.
 
-A usable token immediately prevents retained assignments for another targeting key from being evaluated. Same-subject assignments can remain available and become stale if refresh fails. Until a download succeeds or falls back to same-subject assignments, evaluations return OpenFeature `GENERAL` whenever no eligible same-subject assignments exist, including while the download is in progress, after an authorization rejection, and after a network failure. Do not treat `GENERAL` alone as an authorization rejection. When a context update fails without a same-subject fallback, OpenFeature 0.3.x sets its provider status to `error` and returns its own `GENERAL` error with the message `General error: unknown` without calling the provider. A successful download or eligible same-subject stale fallback ends the temporary boundary; later no-token updates use the native SDK's ordinary behavior. Include the appropriate token in each complete context update that requires authorization. See the Datadog Flags SDK documentation for token validation, fallback, and proxy requirements.
+A usable token immediately prevents retained assignments for another targeting key from being evaluated. Same-subject assignments can remain available and become stale if refresh fails. Until a download succeeds or falls back to same-subject assignments, evaluations return OpenFeature `GENERAL` whenever no eligible same-subject assignments exist, including while the download is in progress, after an authorization rejection, and after a network failure. Do not treat `GENERAL` alone as an authorization rejection. When a context update fails without a same-subject fallback, OpenFeature 0.5.x sets its provider status to `error` and returns its own `GENERAL` error with the message `General error: unknown` without calling the provider. A successful download or eligible same-subject stale fallback ends the temporary boundary; later no-token updates use the native SDK's ordinary behavior. Include the appropriate token in each complete context update that requires authorization. See the Datadog Flags SDK documentation for token validation, fallback, and proxy requirements.
 
 ### Exposures in your own data store
 

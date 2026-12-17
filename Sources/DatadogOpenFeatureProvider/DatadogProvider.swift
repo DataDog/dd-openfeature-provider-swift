@@ -87,10 +87,12 @@ public class DatadogProvider: FeatureProvider {
                     //
                     // This also assumes context-set calls do not overlap: `currentState` is
                     // global to the client, so a concurrent `setEvaluationContext` could leave
-                    // it reflecting the other call's outcome. OpenFeature 0.3.x does not
-                    // serialize context changes (each update runs in its own `Task`), so
-                    // overlapping updates can read each other's outcome here. The superseded
-                    // `invalidResponse` branch below handles one such case. Tracked in FFL-3904.
+                    // it reflecting the other call's outcome. Since OpenFeature 0.5.0, each
+                    // `OpenFeatureAPI` instance serializes `initialize` and context changes, but
+                    // direct callers of `onContextSet`, other `OpenFeatureAPI` instances, and other
+                    // users of the same native client can still overlap and read each other's
+                    // outcome here. The superseded `invalidResponse` branch below
+                    // handles one such case. Tracked in FFL-3904.
                     let state = flagsClient.state.currentState
                     if state == .stale {
                         // The client fell back to cached flags, so treat the context change as
@@ -212,9 +214,9 @@ extension DatadogProvider: EventPublisher {
         case .notReady, .reconciling:
             nil
         case .ready:
-            .ready
+            .ready()
         case .stale:
-            .stale
+            .stale()
         case .error:
             // `FlagsClientState` carries no error payload, so the emitted `.error` event
             // intentionally has no code or message.
