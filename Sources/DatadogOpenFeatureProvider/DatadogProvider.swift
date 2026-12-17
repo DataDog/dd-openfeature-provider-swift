@@ -28,6 +28,8 @@ public class DatadogProvider: FeatureProvider {
     /// the native client holds listeners weakly.
     private var stateListener: ProviderStateListener?
     private var isInitializing = false
+    /// Increases on each `shutdown`. Work that started before a shutdown does not change the status.
+    private var lifecycleGeneration: UInt64 = 0
 
     public init(
         name: String = FlagsClient.defaultName,
@@ -66,25 +68,28 @@ public class DatadogProvider: FeatureProvider {
 
     public func initialize(initialContext: EvaluationContext?) -> Future<Void, Never> {
         Future { [self] promise in
-            eventLock.withLock { isInitializing = true }
+            let generation = eventLock.withLock {
+                isInitializing = true
+                return lifecycleGeneration
+            }
             startObservingNativeState()
             guard let initialContext else {
                 // Without a context, the native client has nothing to fetch. Report ready, as
                 // OpenFeature 0.5.x and earlier did, unless the native state already set a status.
-                finishInitializing(with: .ready(), onlyIfNotReady: true)
+                finishInitializing(with: .ready(), generation: generation, onlyIfNotReady: true)
                 promise(.success(()))
                 return
             }
             setEvaluationContext(initialContext) { outcome in
                 switch outcome {
                 case .updated:
-                    self.finishInitializing(with: .ready())
+                    self.finishInitializing(with: .ready(), generation: generation)
                 case .staleFallback:
-                    self.finishInitializing(with: .stale())
+                    self.finishInitializing(with: .stale(), generation: generation)
                 case .superseded:
-                    self.finishInitializing(with: nil)
+                    self.finishInitializing(with: nil, generation: generation)
                 case .failed(let error):
-                    self.finishInitializing(with: .error(Self.eventDetails(for: error)))
+                    self.finishInitializing(with: .error(Self.eventDetails(for: error)), generation: generation)
                 }
                 promise(.success(()))
             }
@@ -93,20 +98,39 @@ public class DatadogProvider: FeatureProvider {
 
     public func onContextSet(oldContext: EvaluationContext?, newContext: EvaluationContext) -> Future<Void, Never> {
         Future { [self] promise in
+            let generation = eventLock.withLock { lifecycleGeneration }
             setEvaluationContext(newContext) { outcome in
                 switch outcome {
                 case .updated:
-                    self.send(.contextChanged())
+                    self.send(.contextChanged(), generation: generation)
                 case .staleFallback:
-                    self.send(.stale())
+                    self.send(.stale(), generation: generation)
                 case .superseded:
                     // A newer update succeeded and reported its own outcome.
                     break
                 case .failed(let error):
-                    self.send(.error(Self.eventDetails(for: error)))
+                    self.send(.error(Self.eventDetails(for: error)), generation: generation)
                 }
                 promise(.success(()))
             }
+        }
+    }
+
+    /// Stops reporting native state and returns the status to `.notReady`.
+    ///
+    /// The native Flags client is shared by name, so the provider does not reset it. Context
+    /// updates that are still in flight finish, but they do not change the status.
+    public func shutdown() -> Future<Void, Never> {
+        Future { [self] promise in
+            let listener: ProviderStateListener? = eventLock.withLock {
+                lifecycleGeneration += 1
+                isInitializing = false
+                statusTracker.reset()
+                defer { stateListener = nil }
+                return stateListener
+            }
+            listener.map { flagsClient.state.removeListener($0) }
+            promise(.success(()))
         }
     }
 
@@ -198,8 +222,11 @@ public class DatadogProvider: FeatureProvider {
         listener.map { flagsClient.state.addListener($0) }
     }
 
-    private func finishInitializing(with event: ProviderEvent?, onlyIfNotReady: Bool = false) {
+    private func finishInitializing(with event: ProviderEvent?, generation: UInt64, onlyIfNotReady: Bool = false) {
         eventLock.withLock {
+            guard generation == lifecycleGeneration else {
+                return
+            }
             isInitializing = false
             guard let event, !onlyIfNotReady || statusTracker.status == .notReady else {
                 return
@@ -208,8 +235,12 @@ public class DatadogProvider: FeatureProvider {
         }
     }
 
-    fileprivate func nativeStateDidChange(_ state: FlagsClientState) {
+    fileprivate func nativeStateDidChange(_ state: FlagsClientState, from listener: ProviderStateListener) {
         eventLock.withLock {
+            // Ignore a callback that arrives after `shutdown` removed this listener.
+            guard listener === stateListener else {
+                return
+            }
             switch state {
             case .notReady:
                 // OpenFeature has no event for this state.
@@ -232,8 +263,13 @@ public class DatadogProvider: FeatureProvider {
         }
     }
 
-    private func send(_ event: ProviderEvent) {
-        eventLock.withLock { sendLocked(event) }
+    private func send(_ event: ProviderEvent, generation: UInt64) {
+        eventLock.withLock {
+            guard generation == lifecycleGeneration else {
+                return
+            }
+            sendLocked(event)
+        }
     }
 
     /// Sends `event` unless it repeats the current status without new details. The native state
@@ -319,6 +355,6 @@ private final class ProviderStateListener: FlagsStateListener {
     }
 
     func flagsStateDidChange(_ newState: FlagsClientState) {
-        provider?.nativeStateDidChange(newState)
+        provider?.nativeStateDidChange(newState, from: self)
     }
 }

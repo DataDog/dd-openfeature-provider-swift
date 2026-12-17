@@ -1,6 +1,9 @@
 # Unreleased
 
-- [CHANGED] Require OpenFeature Swift SDK `>= 0.6.0, < 0.7.0`. Replace `MutableContext` and `MutableStructure` with `ImmutableContext` and `ImmutableStructure`. `observe()` events now carry optional `ProviderEventDetails`, for example `.ready()` instead of `.ready`.
+- [CHANGED] Require OpenFeature Swift SDK `>= 0.7.1, < 0.8.0`. OpenFeature 0.6.0 and later require iOS 15, macOS 12, watchOS 8, and tvOS 15. The provider minimums are unchanged. Replace `MutableContext` and `MutableStructure` with `ImmutableContext` and `ImmutableStructure`. `observe()` events now carry optional `ProviderEventDetails`, for example `.ready()` instead of `.ready`.
+- [CHANGED] Error evaluations report the specification reason `ERROR` instead of `error`, because OpenFeature 0.7.0 uses specification `Reason` raw values.
+- [FEATURE] Implement `shutdown()`. It stops reporting native state and returns the status to `notReady`. It does not reset the shared native Flags client.
+- [FEATURE] Report `stale` as soon as the native client serves cached assignments, before the first fetch completes. `initialize()` still resolves after the native context update completes.
 - [CHANGED] The provider owns its OpenFeature `status` and its events, as OpenFeature 0.6.0 requires. `initialize` and `onContextSet` return a `Future` and never fail. A failed context update sets the status to `error` and sends an `.error` event with an error code and message. A failed update that falls back to cached assignments sets the status to `stale`. OpenFeature 0.5.x reported `ready` in that case.
 - [CHANGED] `observe()` replays the current OpenFeature status to each new subscriber and delivers events on a background queue. It sends `.reconciling` when the native client refreshes assignments after initialization, and `.contextChanged` when a context update succeeds.
 - [FEATURE] Support subject-authorized assignment downloads through the reserved `dd_assignment_token` evaluation-context attribute and surface subject-authorization evaluation failures as OpenFeature `GENERAL` errors.

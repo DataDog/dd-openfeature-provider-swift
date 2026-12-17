@@ -662,4 +662,41 @@ internal struct StateEventTests {
 
         #expect(mockFlagsClient.mockStateManager.listenerCount == 0)
     }
+
+    @Test("shutdown returns the status to notReady and ignores later native and update results")
+    func shutdownResetsStatus() async throws {
+        let mockFlagsClient = DatadogFlagsClientMock()
+        let provider = await observingProvider(mockFlagsClient)
+        mockFlagsClient.holdsSetEvaluationContextCompletions = true
+        let update = Task { await provider.onContextSet(oldContext: nil, newContext: ImmutableContext(targetingKey: "user")).value }
+        for _ in 0..<1_000 where mockFlagsClient.pendingCompletions.isEmpty {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+
+        await provider.shutdown().value
+        #expect(provider.status == .notReady)
+        #expect(mockFlagsClient.mockStateManager.listenerCount == 0)
+        mockFlagsClient.mockStateManager.simulateStateChange(.stale)
+        mockFlagsClient.pendingCompletions[0](.success(()))
+        await update.value
+        #expect(provider.status == .notReady)
+
+        // The provider can be registered again.
+        mockFlagsClient.holdsSetEvaluationContextCompletions = false
+        await provider.initialize(initialContext: nil).value
+        #expect(provider.status == .stale)
+    }
+
+    @Test("OpenFeatureAPI shuts down a replaced provider")
+    func apiShutsDownReplacedProvider() async throws {
+        let mockFlagsClient = DatadogFlagsClientMock()
+        let provider = DatadogProvider(flagsClient: mockFlagsClient)
+        let api = OpenFeatureAPI()
+        await api.setProviderAndWait(provider: provider)
+        #expect(provider.status == .ready)
+
+        await api.clearProviderAndWait()
+
+        #expect(provider.status == .notReady)
+    }
 }

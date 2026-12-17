@@ -110,7 +110,7 @@ make env-check
 
 The project uses Swift Package Manager with the following dependency strategy:
 
-- **OpenFeature Swift SDK**: Constrained to the supported 0.6.x API and pinned in `Package.resolved`
+- **OpenFeature Swift SDK**: Constrained to the supported 0.7.x API and pinned in `Package.resolved`
 - **Datadog SDK**: `>= 3.23.0, < 4.0.0`, the first release with subject authorization, requiring iOS 15, tvOS 15, watchOS 9, and Swift tools 6.2.
 
 ### Updating Dependencies
