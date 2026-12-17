@@ -19,7 +19,7 @@ For apps targeting iOS 14, tvOS 14, or watchOS 8, use provider `>= 0.2.2, < 0.3.
 
 ### OpenFeature SDK Version
 
-Swift Package Manager uses OpenFeature Swift SDK `>= 0.5.0, < 0.6.0`. Build evaluation contexts with `ImmutableContext` and `ImmutableStructure`. OpenFeature 0.4.0 removed `MutableContext`.
+Swift Package Manager uses OpenFeature Swift SDK `>= 0.6.0, < 0.7.0`. OpenFeature 0.6.0 requires iOS 15, macOS 12, watchOS 8, and tvOS 15, all below the provider's minimums. Build evaluation contexts with `ImmutableContext` and `ImmutableStructure`. OpenFeature 0.4.0 removed `MutableContext`.
 
 ## Installation
 
@@ -148,8 +148,8 @@ Ordinary feature allocations remain available. Experimentation opt-out does not 
 Supply a timestamp string in the [native SDK's supported format](https://github.com/DataDog/dd-sdk-ios/blob/3.22.0/DatadogFlags/Sources/Models/FlagsEvaluationContext.swift).
 In an enabled mode, malformed timestamps fail context initialization or refresh without sending an assignment request.
 Direct provider evaluation methods translate native errors, including `.invalidContext`, into OpenFeature errors.
-OpenFeature 0.5.x handles a failed context initialization or refresh by setting the provider status to `.error`.
-Subsequent OpenFeature client evaluations return the application default with `.general`, without calling the provider's evaluation methods.
+When a context initialization or refresh fails, the provider sets its status to `.error` and sends an `.error` event with the error code and message.
+OpenFeature 0.6.0 and later still call the provider's evaluation methods in every status. These evaluations return the application default with the native error, for example `.invalidContext`.
 Reusing a named native client retains its original mode and configuration.
 
 ### Subject authorization for assignment downloads
@@ -171,7 +171,7 @@ await OpenFeatureAPI.shared.setEvaluationContextAndWait(evaluationContext: conte
 
 The Datadog SDK sends the token only as the `DD-Assignment-Token` assignment-request header. It excludes the reserved field from targeting, persistence, Datadog tracking, and diagnostics, and treats JWT contents as opaque. OpenFeature hooks can still access the original OpenFeature context, so scope token-bearing contexts to the Datadog provider instead of sharing them with providers that might forward context attributes.
 
-A usable token immediately prevents retained assignments for another targeting key from being evaluated. Same-subject assignments can remain available and become stale if refresh fails. Until a download succeeds or falls back to same-subject assignments, evaluations return OpenFeature `GENERAL` whenever no eligible same-subject assignments exist, including while the download is in progress, after an authorization rejection, and after a network failure. Do not treat `GENERAL` alone as an authorization rejection. When a context update fails without a same-subject fallback, OpenFeature 0.5.x sets its provider status to `error` and returns its own `GENERAL` error with the message `General error: unknown` without calling the provider. A successful download or eligible same-subject stale fallback ends the temporary boundary; later no-token updates use the native SDK's ordinary behavior. Include the appropriate token in each complete context update that requires authorization. See the Datadog Flags SDK documentation for token validation, fallback, and proxy requirements.
+A usable token immediately prevents retained assignments for another targeting key from being evaluated. Same-subject assignments can remain available and become stale if refresh fails. Until a download succeeds or falls back to same-subject assignments, evaluations return OpenFeature `GENERAL` whenever no eligible same-subject assignments exist, including while the download is in progress, after an authorization rejection, and after a network failure. Do not treat `GENERAL` alone as an authorization rejection. When a context update fails without a same-subject fallback, the provider sets its status to `error`. Evaluations still reach the provider and return the native `GENERAL` error. A successful download or eligible same-subject stale fallback ends the temporary boundary; later no-token updates use the native SDK's ordinary behavior. Include the appropriate token in each complete context update that requires authorization. See the Datadog Flags SDK documentation for token validation, fallback, and proxy requirements.
 
 ## Contributing
 

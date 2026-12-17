@@ -5,7 +5,9 @@
  */
 
 import Foundation
+import Combine
 import DatadogFlags
+import OpenFeature
 @testable import DatadogOpenFeatureProvider
 
 // MARK: - Shared Test Utilities
@@ -132,5 +134,48 @@ internal class MockFlagsStateObservable: FlagsStateObservable {
 
     func removeListener(_ listener: FlagsStateListener) {
         listeners.removeAll { $0.value === listener || $0.value == nil }
+    }
+}
+
+// MARK: - Provider Event Recorder
+
+/// Records the events of `DatadogProvider.observe()`. `ProviderStatusTracker` delivers events
+/// on its own queue, so tests wait for the events they expect.
+internal final class ProviderEventRecorder {
+    private let lock = NSLock()
+    private var _events: [ProviderEvent] = []
+    private var cancellable: AnyCancellable?
+
+    var events: [ProviderEvent] {
+        lock.withLock { _events }
+    }
+
+    init(_ provider: DatadogProvider) {
+        cancellable = provider.observe().sink { [weak self] event in
+            guard let self else {
+                return
+            }
+            self.lock.withLock { self._events.append(event) }
+        }
+    }
+
+    /// Waits until at least `count` events arrive, or until the timeout expires.
+    @discardableResult
+    func waitForEvents(count: Int, timeout: TimeInterval = 2) async throws -> [ProviderEvent] {
+        let deadline = Date().addingTimeInterval(timeout)
+        while events.count < count && Date() < deadline {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        return events
+    }
+
+    /// Lets queued deliveries arrive, for tests that expect no more events.
+    func settle() async throws -> [ProviderEvent] {
+        try await Task.sleep(nanoseconds: 50_000_000)
+        return events
+    }
+
+    func cancel() {
+        cancellable?.cancel()
     }
 }

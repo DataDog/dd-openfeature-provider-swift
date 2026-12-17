@@ -37,12 +37,21 @@
       }
     },
     {
+      "identity" : "swift-log",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-log",
+      "state" : {
+        "revision" : "a8e21d20ba39cdcbd148faf0ea78c7c28206449c",
+        "version" : "1.18.0"
+      }
+    },
+    {
       "identity" : "swift-sdk",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/open-feature/swift-sdk.git",
       "state" : {
-        "revision" : "d71686219a65ab78f77923ceb0e2ea549e1e50ef",
-        "version" : "0.5.0"
+        "revision" : "df7ff813300aa1b6cdce300a9e53fa5b6eca31c7",
+        "version" : "0.6.0"
       }
     }
   ],
