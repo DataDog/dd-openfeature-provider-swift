@@ -175,7 +175,7 @@ A usable token immediately prevents retained assignments for another targeting k
 
 ### Exposures in your own data store
 
-Register `ExposureHook` to receive every evaluation of `DatadogProvider` with the exposure decision that the Datadog SDK uses for Datadog. Set `Flags.Configuration.trackExposures` to `false` to stop sending exposures to Datadog at the same time. OpenFeature calls no hook while its provider status is `notReady`, `error` or `fatal`, so the hook receives only evaluations that reach `DatadogProvider`.
+Register `ExposureHook` to receive every evaluation of `DatadogProvider` with the exposure decision that the Datadog SDK uses for Datadog. Set `Flags.Configuration.trackExposures` to `false` to stop sending exposures to Datadog at the same time. Since OpenFeature 0.6.0, OpenFeature runs hooks and calls `DatadogProvider` in every provider status, including `notReady` and `error`. The hook also receives failed evaluations, and evaluations that the Datadog SDK serves from assignments cached for an earlier subject.
 
 Keep `FlagsClient.Configuration.trackExposures` at its default, `true`, for a provider whose exposures you record. A provider created with `DatadogProvider(configuration: .init(trackExposures: false))` gives the hook no exposures: `isExposure` and `shouldSend` are `false` for all its evaluations. Only the SDK-wide `Flags.Configuration.trackExposures = false` stops the sends to Datadog and keeps the decisions for the hook.
 

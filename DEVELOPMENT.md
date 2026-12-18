@@ -129,6 +129,8 @@ The project uses Swift Package Manager with the following dependency strategy:
    # Update README.md and INSTALLATION.md requirements if needed
    ```
 
+Keep swift-log at 1.16.2 in `Package.resolved` while CI uses Xcode 26.0. swift-log 1.17.0 adds the `@nonexhaustive` attribute; see #56 for the Xcode 26.0 build failure. The provider uses only OpenFeature's core product; OpenFeature declares swift-log for its optional logging bridge.
+
 ## CI/CD
 
 This repository uses GitLab CI for automated testing. **Contributors using forks won't have access to this CI pipeline.**
