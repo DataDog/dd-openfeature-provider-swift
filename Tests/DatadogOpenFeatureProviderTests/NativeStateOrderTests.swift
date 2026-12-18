@@ -158,4 +158,47 @@ internal struct NativeStateOrderTests {
         #expect(provider.status == .notReady)
         #expect(try await recorder.settle().isEmpty)
     }
+
+    @Test("A context update from before shutdown does not hold back native events after initialize")
+    func shutdownDuringContextUpdate() async throws {
+        let mock = DatadogFlagsClientMock()
+        let provider = DatadogProvider(flagsClient: mock)
+        mock.mockStateManager.simulateStateChange(.ready)
+        await provider.initialize(initialContext: ImmutableContext(targetingKey: "user-a")).value
+        #expect(provider.status == .ready)
+
+        mock.holdsSetEvaluationContextCompletions = true
+        let update = Task {
+            await provider.onContextSet(oldContext: nil, newContext: ImmutableContext(targetingKey: "user-b")).value
+        }
+        for _ in 0..<1_000 where mock.pendingCompletions.isEmpty {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        await provider.shutdown().value
+        await provider.initialize(initialContext: nil).value
+        #expect(provider.status == .ready)
+
+        // A native refresh in the new lifecycle reports both of its states.
+        mock.mockStateManager.simulateStateChange(.reconciling)
+        #expect(provider.status == .reconciling)
+        mock.mockStateManager.simulateStateChange(.ready)
+        #expect(provider.status == .ready)
+
+        // The old update completes. It must not change the count of the new lifecycle, so a
+        // new update still reports its own outcome instead of the native `.ready`.
+        mock.pendingCompletions[0](.success(()))
+        await update.value
+        let newUpdate = Task {
+            await provider.onContextSet(oldContext: nil, newContext: ImmutableContext(targetingKey: "user-c")).value
+        }
+        for _ in 0..<1_000 where mock.pendingCompletions.count < 2 {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        mock.mockStateManager.simulateStateChange(.reconciling)
+        mock.mockStateManager.simulateStateChange(.ready)
+        #expect(provider.status == .reconciling)
+        mock.pendingCompletions[1](.success(()))
+        await newUpdate.value
+        #expect(provider.status == .ready)
+    }
 }

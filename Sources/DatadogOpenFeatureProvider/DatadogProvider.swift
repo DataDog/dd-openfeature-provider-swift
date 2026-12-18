@@ -35,8 +35,9 @@ public class DatadogProvider: FeatureProvider {
     /// `true` while `addListener` replays the native state that existed before `initialize`
     /// applied its context. That state can describe a previous context.
     private var ignoresNativeStateReplay = false
-    /// The number of `onContextSet` updates that have not completed. Their completions report
-    /// the outcome, so the provider does not forward the native `.ready` or `.error` meanwhile.
+    /// The number of `onContextSet` updates of the current lifecycle that have not completed.
+    /// Their completions report the outcome, so the provider does not forward the native `.ready`
+    /// or `.error` meanwhile. `shutdown` resets it, because older updates report nothing.
     private var pendingContextUpdates = 0
 
     public init(
@@ -140,6 +141,7 @@ public class DatadogProvider: FeatureProvider {
             let listener: ProviderStateListener? = eventLock.withLock {
                 lifecycleGeneration += 1
                 isInitializing = false
+                pendingContextUpdates = 0
                 statusTracker.reset()
                 defer { stateListener = nil }
                 return stateListener
@@ -289,9 +291,13 @@ public class DatadogProvider: FeatureProvider {
 
     private func finishContextUpdate(with event: ProviderEvent?, generation: UInt64) {
         eventLock.withLock {
+            // An update that started before a `shutdown` does not change the status or the
+            // count of the current lifecycle.
+            guard generation == lifecycleGeneration else {
+                return
+            }
             pendingContextUpdates -= 1
-            // An update that started before a `shutdown` does not change the status.
-            guard let event, generation == lifecycleGeneration else {
+            guard let event else {
                 return
             }
             sendLocked(event)
