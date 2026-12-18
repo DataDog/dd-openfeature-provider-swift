@@ -411,7 +411,7 @@ struct DatadogProviderOverlappingContextTests {
         for _ in 0..<1_000 where mock.pendingCompletions.count < count {
             try await Task.sleep(nanoseconds: 1_000_000)
         }
-        #expect(mock.pendingCompletions.count == count)
+        try #require(mock.pendingCompletions.count == count)
     }
 
     /// Returns a provider that finished `initialize` and holds later context-update completions.
@@ -461,8 +461,8 @@ struct DatadogProviderOverlappingContextTests {
         #expect(provider.status == .ready)
     }
 
-    @Test("Older invalidResponse reports an error when no newer request succeeded")
-    func olderInvalidResponseWithoutNewerSuccessReportsError() async throws {
+    @Test("Older failure while a newer request runs reports nothing; the newer request reports")
+    func olderFailureWhileNewerRunsReportsNothing() async throws {
         let mock = DatadogFlagsClientMock()
         let provider = await initializedProvider(mock)
         let (older, newer) = try await startTwoContextUpdates(provider: provider, mock: mock)
@@ -471,7 +471,7 @@ struct DatadogProviderOverlappingContextTests {
         mock.pendingCompletions[0](.failure(.invalidResponse))
 
         await older.value
-        #expect(provider.status == .error)
+        #expect(provider.status == .ready)
         mock.pendingCompletions[1](.success(()))
         await newer.value
         #expect(provider.status == .ready)
@@ -507,6 +507,86 @@ struct DatadogProviderOverlappingContextTests {
 
         await older.value
         #expect(provider.status == .ready)
+    }
+
+    @Test("Older success after a newer failure keeps the newer failure's status")
+    func olderSuccessAfterNewerFailureKeepsError() async throws {
+        let mock = DatadogFlagsClientMock()
+        let provider = await initializedProvider(mock)
+        let (older, newer) = try await startTwoContextUpdates(provider: provider, mock: mock)
+
+        mock.mockStateManager.simulateStateChange(.error)
+        mock.pendingCompletions[1](.failure(.networkError(URLError(.notConnectedToInternet))))
+        await newer.value
+        #expect(provider.status == .error)
+
+        mock.pendingCompletions[0](.success(()))
+        await older.value
+        #expect(provider.status == .error)
+    }
+
+    @Test("Older success after a newer stale fallback keeps stale")
+    func olderSuccessAfterNewerStaleKeepsStale() async throws {
+        let mock = DatadogFlagsClientMock()
+        let provider = await initializedProvider(mock)
+        let (older, newer) = try await startTwoContextUpdates(provider: provider, mock: mock)
+
+        mock.mockStateManager.simulateStateChange(.stale)
+        mock.pendingCompletions[1](.failure(.networkError(URLError(.notConnectedToInternet))))
+        await newer.value
+        #expect(provider.status == .stale)
+
+        mock.pendingCompletions[0](.success(()))
+        await older.value
+        #expect(provider.status == .stale)
+    }
+
+    @Test("after an unconvertible context update, evaluations do not serve the previous subject")
+    func unconvertibleContextDoesNotServePreviousSubject() async throws {
+        let mock = DatadogFlagsClientMock()
+        mock.setupFlag(key: "flag", value: AnyValue.bool(true), variant: "on", reason: "TARGETING_MATCH")
+        let provider = DatadogProvider(flagsClient: mock)
+        await provider.initialize(initialContext: ImmutableContext(targetingKey: "user-0")).value
+        let bad = ImmutableContext(targetingKey: "user-1", structure: ImmutableStructure(attributes: ["signup": .date(Date())]))
+        await provider.onContextSet(oldContext: nil, newContext: bad).value
+        #expect(provider.status == .error)
+        #expect(mock.lastSetContext?.targetingKey == "user-0", "native never saw user-1")
+        #expect(throws: (any Error).self) { _ = try provider.getBooleanEvaluation(key: "flag", defaultValue: false, context: bad) }
+    }
+
+    @Test("an unconvertible newest context keeps error when an older update then succeeds")
+    func unconvertibleNewestKeepsErrorAfterOlderSuccess() async throws {
+        let mock = DatadogFlagsClientMock()
+        mock.setupFlag(key: "flag", value: AnyValue.bool(true), variant: "on", reason: "TARGETING_MATCH")
+        let provider = await initializedProvider(mock)
+        let older = Task { await provider.onContextSet(oldContext: nil, newContext: ImmutableContext(targetingKey: "user-a")).value }
+        try await waitForPendingCompletions(mock, count: 1)
+        let bad = ImmutableContext(targetingKey: "user-b", structure: ImmutableStructure(attributes: ["signup": .date(Date())]))
+        await provider.onContextSet(oldContext: nil, newContext: bad).value
+        #expect(provider.status == .error)
+        mock.mockStateManager.simulateStateChange(.ready)   // native installs user-a, its latest request
+        mock.pendingCompletions[0](.success(()))
+        await older.value
+        #expect(provider.status == .error)
+        #expect(throws: (any Error).self) { _ = try provider.getBooleanEvaluation(key: "flag", defaultValue: false, context: bad) }
+    }
+
+    @Test("a successful context update that native installs as stale reports stale")
+    func successfulStaleRefreshKeepsStale() async throws {
+        let mock = DatadogFlagsClientMock()
+        let provider = await initializedProvider(mock)
+        let recorder = ProviderEventRecorder(provider)
+        try await recorder.waitForEvents(count: 1)
+        let update = Task {
+            await provider.onContextSet(oldContext: nil, newContext: ImmutableContext(targetingKey: "user-b")).value
+        }
+        try await waitForPendingCompletions(mock, count: 1)
+        mock.mockStateManager.simulateStateChange(.reconciling)
+        mock.mockStateManager.simulateStateChange(.stale)
+        mock.pendingCompletions[0](.success(()))
+        await update.value
+        #expect(provider.status == .stale)
+        #expect(try await recorder.settle() == [.ready(), .reconciling(), .stale()])
     }
 }
 

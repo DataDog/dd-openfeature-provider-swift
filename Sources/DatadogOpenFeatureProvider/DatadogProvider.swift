@@ -16,29 +16,33 @@ public class DatadogProvider: FeatureProvider {
     public let metadata: ProviderMetadata
 
     private let flagsClient: FlagsClientProtocol
-    private let contextLock = NSLock()
-    private var contextRequestID: UInt64 = 0
-    private var successfulContextRequestID: UInt64 = 0
 
     /// Owns the OpenFeature `status` and the events that `observe()` publishes.
     private let statusTracker = ProviderStatusTracker()
-    /// Guards `stateListener`, `isInitializing`, `lifecycleGeneration`, `ignoresNativeStateReplay`,
-    /// and `pendingContextUpdates`, and serializes every status change, so that native state
+    /// Guards every property below and serializes every status change, so that native state
     /// callbacks and context-update completions cannot interleave.
     private let eventLock = NSLock()
     /// Forwards native state changes after `initialize` starts. The provider retains it, because
     /// the native client holds listeners weakly.
     private var stateListener: ProviderStateListener?
+    /// `true` while `initialize` runs and no newer context update has started.
     private var isInitializing = false
     /// Increases on each `shutdown`. Work that started before a shutdown does not change the status.
     private var lifecycleGeneration: UInt64 = 0
     /// `true` while `addListener` replays the native state that existed before `initialize`
     /// applied its context. That state can describe a previous context.
     private var ignoresNativeStateReplay = false
-    /// The number of `onContextSet` updates of the current lifecycle that have not completed.
-    /// Their completions report the outcome, so the provider does not forward the native `.ready`
-    /// or `.error` meanwhile. `shutdown` resets it, because older updates report nothing.
-    private var pendingContextUpdates = 0
+    /// Identifies the newest context update. Only the newest update reports an outcome: the native
+    /// client installs an older request only when it is for the newest context, and it can report
+    /// success for an older request that it did not install.
+    private var newestRequestID: UInt64 = 0
+    /// `true` until the newest context update completes. Its completion reports the outcome, so the
+    /// provider does not forward the native `.ready` or `.error` meanwhile.
+    private var isNewestRequestPending = false
+    /// `true` after the newest context update failed because the provider cannot convert the
+    /// context. The native client never received that context and still serves the previous
+    /// subject, so evaluations fail with `INVALID_CONTEXT` until the next context update.
+    private var isNewestContextUnconvertible = false
 
     public init(
         name: String = FlagsClient.defaultName,
@@ -77,33 +81,25 @@ public class DatadogProvider: FeatureProvider {
 
     public func initialize(initialContext: EvaluationContext?) -> Future<Void, Never> {
         Future { [self] promise in
-            let generation = eventLock.withLock {
+            let (generation, requestID) = eventLock.withLock { () -> (UInt64, UInt64?) in
                 isInitializing = true
-                if initialContext != nil {
-                    // A status from an earlier context does not describe this one.
-                    statusTracker.reset()
+                guard initialContext != nil else {
+                    return (lifecycleGeneration, nil)
                 }
-                return lifecycleGeneration
+                // A status from an earlier context does not describe this one.
+                statusTracker.reset()
+                return (lifecycleGeneration, beginRequestLocked())
             }
             startObservingNativeState(ignoringReplay: initialContext != nil)
-            guard let initialContext else {
+            guard let initialContext, let requestID else {
                 // Without a context, the native client has nothing to fetch. Report ready, as
                 // provider 0.3.0 did, unless the native state already set a status.
-                finishInitializing(with: .ready(), generation: generation, onlyIfNotReady: true)
+                finishInitializing(with: .ready(), generation: generation, requestID: nil, onlyIfNotReady: true)
                 promise(.success(()))
                 return
             }
             setEvaluationContext(initialContext) { outcome in
-                switch outcome {
-                case .updated:
-                    self.finishInitializing(with: .ready(), generation: generation)
-                case .staleFallback:
-                    self.finishInitializing(with: .stale(), generation: generation)
-                case .superseded:
-                    self.finishInitializing(with: nil, generation: generation)
-                case .failed(let error):
-                    self.finishInitializing(with: .error(Self.eventDetails(for: error)), generation: generation)
-                }
+                self.finishInitializing(with: Self.event(for: outcome, onSuccess: .ready()), generation: generation, requestID: requestID, outcome: outcome)
                 promise(.success(()))
             }
         }
@@ -111,22 +107,12 @@ public class DatadogProvider: FeatureProvider {
 
     public func onContextSet(oldContext: EvaluationContext?, newContext: EvaluationContext) -> Future<Void, Never> {
         Future { [self] promise in
-            let generation = eventLock.withLock {
-                pendingContextUpdates += 1
-                return lifecycleGeneration
+            let (generation, requestID) = eventLock.withLock {
+                isInitializing = false
+                return (lifecycleGeneration, beginRequestLocked())
             }
             setEvaluationContext(newContext) { outcome in
-                switch outcome {
-                case .updated:
-                    self.finishContextUpdate(with: .contextChanged(), generation: generation)
-                case .staleFallback:
-                    self.finishContextUpdate(with: .stale(), generation: generation)
-                case .superseded:
-                    // A newer update succeeded and reported its own outcome.
-                    self.finishContextUpdate(with: nil, generation: generation)
-                case .failed(let error):
-                    self.finishContextUpdate(with: .error(Self.eventDetails(for: error)), generation: generation)
-                }
+                self.finishContextUpdate(with: Self.event(for: outcome, onSuccess: .contextChanged()), generation: generation, requestID: requestID, outcome: outcome)
                 promise(.success(()))
             }
         }
@@ -141,7 +127,8 @@ public class DatadogProvider: FeatureProvider {
             let listener: ProviderStateListener? = eventLock.withLock {
                 lifecycleGeneration += 1
                 isInitializing = false
-                pendingContextUpdates = 0
+                isNewestRequestPending = false
+                isNewestContextUnconvertible = false
                 statusTracker.reset()
                 defer { stateListener = nil }
                 return stateListener
@@ -151,14 +138,34 @@ public class DatadogProvider: FeatureProvider {
         }
     }
 
+    private func beginRequestLocked() -> UInt64 {
+        newestRequestID += 1
+        isNewestRequestPending = true
+        isNewestContextUnconvertible = false
+        return newestRequestID
+    }
+
     private enum ContextUpdateOutcome {
-        /// The native client installed assignments for the context.
+        /// The native client reported success. For the newest request, it installed assignments
+        /// for the context.
         case updated
-        /// The fetch failed, and the native client kept serving cached assignments.
+        /// The provider cannot convert the context, so the native client did not receive it.
+        case unconvertible(Error)
+        /// The native client serves stale assignments: the fetch failed and it kept cached
+        /// assignments, or it installed a response older than `staleAfter`.
         case staleFallback
-        /// The fetch failed after a newer context update succeeded.
-        case superseded
         case failed(Error)
+    }
+
+    private static func event(for outcome: ContextUpdateOutcome, onSuccess: ProviderEvent) -> ProviderEvent {
+        switch outcome {
+        case .updated:
+            return onSuccess
+        case .staleFallback:
+            return .stale()
+        case .failed(let error), .unconvertible(let error):
+            return .error(eventDetails(for: error))
+        }
     }
 
     private func setEvaluationContext(
@@ -169,54 +176,25 @@ public class DatadogProvider: FeatureProvider {
         do {
             ddContext = try FlagsEvaluationContext(context)
         } catch {
-            completion(.failed(error))
+            completion(.unconvertible(error))
             return
-        }
-        let requestID = contextLock.withLock {
-            contextRequestID += 1
-            return contextRequestID
         }
         flagsClient.setEvaluationContext(ddContext) { [flagsClient] result in
             switch result {
             case .success:
-                self.contextLock.withLock {
-                    self.successfulContextRequestID = max(self.successfulContextRequestID, requestID)
-                }
-                completion(.updated)
+                // With `Flags.Configuration.staleAfter`, dd-sdk-ios 3.24.0 can install a slow
+                // response with the state `.stale`.
+                completion(flagsClient.state.currentState == .stale ? .staleFallback : .updated)
             case .failure(let error):
                 // Reading `state.currentState` relies on an ordering guarantee: in dd-sdk-ios
-                // 3.23.0, `FlagsRepository.setEvaluationContext` sets the state (`.stale` or
-                // `.error`) before it calls the failure completion, for fetch failures, the
-                // initialization timeout, and invalid contexts. A change to that order would
-                // break this check.
-                //
-                // `currentState` is global to the native client. Since OpenFeature 0.6.0,
-                // `OpenFeatureAPI` does not wait for an `onContextSet` future before it starts
-                // the next one, so overlapping updates can read each other's outcome here. The
-                // superseded branch below handles a failure that a newer success replaced.
-                let state = flagsClient.state.currentState
-                if state == .stale {
-                    // The client fell back to cached flags, so the provider stays usable with
-                    // status `.stale`.
-                    completion(.staleFallback)
-                } else if state == .ready || state == .reconciling,
-                          self.isSuperseded(requestID) {
-                    // A newer context update succeeded. The native SDK does not change its
-                    // state for the failure of an older request (for example `invalidResponse`
-                    // for a replaced response, or a late network error), so this failure must
-                    // not move the OpenFeature provider to `.error`. The client is `.ready`, or
-                    // `.reconciling` when a third update is in flight. That third update
-                    // reports its own outcome.
-                    completion(.superseded)
-                } else {
-                    completion(.failed(error))
-                }
+                // 3.24.0, `FlagsRepository.setEvaluationContext` sets any new state before it
+                // calls the failure completion. A failure does not always change the state, for
+                // example after an older success for the same context installed assignments. A
+                // change to that order would break this check. Only the newest request reports
+                // its outcome.
+                completion(flagsClient.state.currentState == .stale ? .staleFallback : .failed(error))
             }
         }
-    }
-
-    private func isSuperseded(_ requestID: UInt64) -> Bool {
-        contextLock.withLock { requestID < successfulContextRequestID }
     }
 
     // MARK: - Status and events
@@ -240,10 +218,24 @@ public class DatadogProvider: FeatureProvider {
         eventLock.withLock { ignoresNativeStateReplay = false }
     }
 
-    private func finishInitializing(with event: ProviderEvent?, generation: UInt64, onlyIfNotReady: Bool = false) {
+    private func finishInitializing(
+        with event: ProviderEvent?,
+        generation: UInt64,
+        requestID: UInt64?,
+        outcome: ContextUpdateOutcome? = nil,
+        onlyIfNotReady: Bool = false
+    ) {
         eventLock.withLock {
             guard generation == lifecycleGeneration else {
                 return
+            }
+            if let requestID {
+                // A newer context update reports the outcome.
+                guard requestID == newestRequestID else {
+                    return
+                }
+                isNewestRequestPending = false
+                isNewestContextUnconvertible = outcome.map(Self.isUnconvertible) ?? false
             }
             isInitializing = false
             guard let event, !onlyIfNotReady || statusTracker.status == .notReady else {
@@ -260,9 +252,13 @@ public class DatadogProvider: FeatureProvider {
             guard listener === stateListener, !ignoresNativeStateReplay else {
                 return
             }
-            // While an `onContextSet` update runs, its completion reports `.contextChanged` or
-            // a detailed `.error`. The native `.ready` or `.error` would duplicate it.
-            let contextUpdateReportsOutcome = pendingContextUpdates > 0 && !isInitializing
+            // While the newest context update runs, its completion reports the outcome with
+            // details. The native `.ready` or `.error` would duplicate it.
+            let contextUpdateReportsOutcome = isNewestRequestPending
+            // The native state describes the previous context, which the native client still serves.
+            guard !isNewestContextUnconvertible else {
+                return
+            }
             switch state {
             case .notReady:
                 // OpenFeature has no event for this state.
@@ -289,18 +285,34 @@ public class DatadogProvider: FeatureProvider {
         }
     }
 
-    private func finishContextUpdate(with event: ProviderEvent?, generation: UInt64) {
+    private func finishContextUpdate(with event: ProviderEvent, generation: UInt64, requestID: UInt64, outcome: ContextUpdateOutcome) {
         eventLock.withLock {
-            // An update that started before a `shutdown` does not change the status or the
-            // count of the current lifecycle.
-            guard generation == lifecycleGeneration else {
+            // An update that started before a `shutdown`, or that a newer update replaced, does
+            // not change the status.
+            guard generation == lifecycleGeneration, requestID == newestRequestID else {
                 return
             }
-            pendingContextUpdates -= 1
-            guard let event else {
-                return
+            isNewestRequestPending = false
+            isNewestContextUnconvertible = Self.isUnconvertible(outcome)
+            if case .contextChanged = event, statusTracker.status == .notReady {
+                // This update replaced the context of an `initialize` that has not reported yet.
+                sendLocked(.ready())
+            } else {
+                sendLocked(event)
             }
-            sendLocked(event)
+        }
+    }
+
+    private static func isUnconvertible(_ outcome: ContextUpdateOutcome) -> Bool {
+        if case .unconvertible = outcome {
+            return true
+        }
+        return false
+    }
+
+    private func throwIfContextIsUnconvertible() throws {
+        if eventLock.withLock({ isNewestContextUnconvertible }) {
+            throw OpenFeatureError.invalidContextError
         }
     }
 
@@ -334,30 +346,35 @@ public class DatadogProvider: FeatureProvider {
     // MARK: - Evaluation
 
     public func getBooleanEvaluation(key: String, defaultValue: Bool, context: EvaluationContext?) throws -> ProviderEvaluation<Bool> {
+        try throwIfContextIsUnconvertible()
         let details = evaluate(key: key, defaultValue: defaultValue)
         try details.throwIfError()
         return ProviderEvaluation(details)
     }
 
     public func getStringEvaluation(key: String, defaultValue: String, context: EvaluationContext?) throws -> ProviderEvaluation<String> {
+        try throwIfContextIsUnconvertible()
         let details = evaluate(key: key, defaultValue: defaultValue)
         try details.throwIfError()
         return ProviderEvaluation(details)
     }
 
     public func getIntegerEvaluation(key: String, defaultValue: Int64, context: EvaluationContext?) throws -> ProviderEvaluation<Int64> {
+        try throwIfContextIsUnconvertible()
         let details = evaluate(key: key, defaultValue: Int(defaultValue))
         try details.throwIfError()
         return ProviderEvaluation(details)
     }
 
     public func getDoubleEvaluation(key: String, defaultValue: Double, context: EvaluationContext?) throws -> ProviderEvaluation<Double> {
+        try throwIfContextIsUnconvertible()
         let details = evaluate(key: key, defaultValue: defaultValue)
         try details.throwIfError()
         return ProviderEvaluation(details)
     }
 
     public func getObjectEvaluation(key: String, defaultValue: Value, context: EvaluationContext?) throws -> ProviderEvaluation<Value> {
+        try throwIfContextIsUnconvertible()
         let defaultAnyValue = try AnyValue(defaultValue)
         let details = evaluate(key: key, defaultValue: defaultAnyValue)
         try details.throwIfError()
