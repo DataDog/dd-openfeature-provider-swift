@@ -17,9 +17,9 @@ internal struct BasicContextConversionTests {
     @Test("Basic context with targeting key and attributes")
     func basicContextConversion() async throws {
         // Given
-        let context = MutableContext(
+        let context = ImmutableContext(
             targetingKey: "user123",
-            structure: MutableStructure(attributes: [
+            structure: ImmutableStructure(attributes: [
                 "email": Value.string("test@example.com"),
                 "age": Value.integer(25),
             ])
@@ -36,8 +36,8 @@ internal struct BasicContextConversionTests {
 
     @Test("Context without targeting key")
     func contextWithNoTargetingKey() async throws {
-        let context = MutableContext(
-            structure: MutableStructure(attributes: [
+        let context = ImmutableContext(
+            structure: ImmutableStructure(attributes: [
                 "region": Value.string("us-west-2"),
                 "plan": Value.string("premium"),
             ])
@@ -52,9 +52,9 @@ internal struct BasicContextConversionTests {
 
     @Test("Context with empty attributes")
     func contextWithEmptyAttributes() async throws {
-        let context = MutableContext(
+        let context = ImmutableContext(
             targetingKey: "user456",
-            structure: MutableStructure(attributes: [:])
+            structure: ImmutableStructure(attributes: [:])
         )
 
         let flagsContext = try FlagsEvaluationContext(context)
@@ -68,9 +68,9 @@ internal struct BasicContextConversionTests {
 internal struct TypeConversionTests {
     @Test("Complex attribute types with type preservation")
     func contextWithComplexAttributeTypes() async throws {
-        let context = MutableContext(
+        let context = ImmutableContext(
             targetingKey: "user789",
-            structure: MutableStructure(attributes: [
+            structure: ImmutableStructure(attributes: [
                 "string": Value.string("text"),
                 "integer": Value.integer(42),
                 "double": Value.double(3.14),
@@ -118,9 +118,9 @@ internal struct TypeConversionTests {
 
     @Test("Context with date should throw error")
     func contextWithDateShouldThrow() async throws {
-        let context = MutableContext(
+        let context = ImmutableContext(
             targetingKey: "user_with_date",
-            structure: MutableStructure(attributes: [
+            structure: ImmutableStructure(attributes: [
                 "date": Value.date(Date(timeIntervalSince1970: 1_609_459_200)) // 2021-01-01
             ])
         )
@@ -131,11 +131,86 @@ internal struct TypeConversionTests {
         }
     }
 
+    @Test("Date assignment token remains an unusable credential without failing the context")
+    func dateAssignmentTokenDoesNotFailContext() throws {
+        let context = ImmutableContext(
+            targetingKey: "subject",
+            structure: ImmutableStructure(attributes: [
+                "dd_assignment_token": .date(Date(timeIntervalSince1970: 1_609_459_200)),
+                "plan": .string("premium"),
+            ])
+        )
+
+        let flagsContext = try FlagsEvaluationContext(context)
+
+        #expect(flagsContext.targetingKey == "subject")
+        #expect(flagsContext.attributes["dd_assignment_token"] == .bool(false))
+        #expect(flagsContext.attributes["plan"] == .string("premium"))
+    }
+
+    @Test("Unusable assignment-token values do not require targeting-value conversion")
+    func unusableAssignmentTokensDoNotFailContext() throws {
+        let date = Value.date(Date(timeIntervalSince1970: 1_609_459_200))
+        let values: [Value] = [
+            .boolean(true), .integer(42), .double(1.5), date,
+            .list([date]), .structure(["nested": date]),
+        ]
+        for value in values {
+            let context = ImmutableContext(
+                targetingKey: "subject",
+                structure: ImmutableStructure(attributes: [
+                    "dd_assignment_token": value,
+                    "plan": .string("premium"),
+                ])
+            )
+            let flagsContext = try FlagsEvaluationContext(context)
+            #expect(flagsContext.attributes["dd_assignment_token"] == .bool(false))
+            #expect(flagsContext.attributes["plan"] == .string("premium"))
+        }
+    }
+
+    @Test("String and absent assignment credentials preserve context-update semantics")
+    func assignmentTokenStringsAndRemoval() throws {
+        let cases: [(Value, AnyValue)] = [
+            (.string("opaque-token"), .string("opaque-token")),
+            (.string(""), .string("")),
+            (.null, .null),
+        ]
+        for (token, expectedToken) in cases {
+            let context = ImmutableContext(
+                targetingKey: "subject",
+                structure: ImmutableStructure(attributes: ["dd_assignment_token": token])
+            )
+            let flagsContext = try FlagsEvaluationContext(context)
+            #expect(flagsContext.attributes["dd_assignment_token"] == expectedToken)
+        }
+        #expect(try FlagsEvaluationContext(ImmutableContext(targetingKey: "subject")).attributes["dd_assignment_token"] == nil)
+    }
+
+    @Test("Assignment token does not stop conversion of other attributes")
+    func assignmentTokenKeepsOtherAttributes() throws {
+        // Enough keys that the token is rarely iterated last, so an early loop exit would drop attributes.
+        for token in [Value.string("opaque-token"), .integer(1)] {
+            var attributes: [String: Value] = ["dd_assignment_token": token]
+            for i in 0..<50 {
+                attributes["attr\(i)"] = .string("v\(i)")
+            }
+            let context = ImmutableContext(targetingKey: "subject", structure: ImmutableStructure(attributes: attributes))
+
+            let flagsContext = try FlagsEvaluationContext(context)
+
+            #expect(flagsContext.attributes.count == 51)
+            for i in 0..<50 {
+                #expect(flagsContext.attributes["attr\(i)"] == .string("v\(i)"))
+            }
+        }
+    }
+
     @Test("Large numbers and numeric edge cases")
     func contextWithLargeNumbers() async throws {
-        let context = MutableContext(
+        let context = ImmutableContext(
             targetingKey: "user_numbers",
-            structure: MutableStructure(attributes: [
+            structure: ImmutableStructure(attributes: [
                 "maxInt64": Value.integer(Int64.max),
                 "minInt64": Value.integer(Int64.min),
                 "largeDouble": Value.double(Double.greatestFiniteMagnitude),
@@ -161,9 +236,9 @@ internal struct TypeConversionTests {
     @Test("Deeply nested structures")
     func contextWithNestedStructures() async throws {
         // Test deeply nested structure conversion
-        let context = MutableContext(
+        let context = ImmutableContext(
             targetingKey: "nested_user",
-            structure: MutableStructure(attributes: [
+            structure: ImmutableStructure(attributes: [
                 "profile": Value.structure([
                     "personal": Value.structure([
                         "name": Value.structure([
@@ -215,9 +290,9 @@ internal struct TypeConversionTests {
 internal struct StringHandlingTests {
     @Test("Special characters and encoding")
     func contextWithSpecialCharacters() async throws {
-        let context = MutableContext(
+        let context = ImmutableContext(
             targetingKey: "user-special_123",
-            structure: MutableStructure(attributes: [
+            structure: ImmutableStructure(attributes: [
                 "email": Value.string("user+test@example.com"),
                 "name": Value.string("José María"),
                 "description": Value.string("Line 1\nLine 2\tTabbed"),
@@ -236,9 +311,9 @@ internal struct StringHandlingTests {
 
     @Test("String attribute edge cases")
     func contextAttributeEdgeCases() async throws {
-        let context = MutableContext(
+        let context = ImmutableContext(
             targetingKey: "edge_cases",
-            structure: MutableStructure(attributes: [
+            structure: ImmutableStructure(attributes: [
                 "empty_string": Value.string(""),
                 "whitespace": Value.string("   "),
                 "newlines": Value.string("\n\n\n"),

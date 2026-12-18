@@ -7,6 +7,7 @@
 import Testing
 import Foundation
 import OpenFeature
+@_spi(Internal)
 import DatadogFlags
 @testable import DatadogOpenFeatureProvider
 
@@ -32,7 +33,7 @@ internal struct BasicProviderEvaluationTests {
         #expect(evaluation.value == true)
         #expect(evaluation.variant == "enabled")
         #expect(evaluation.reason == "targeting_match")
-        #expect(evaluation.flagMetadata.isEmpty)
+        #expect(evaluation.flagMetadata == ["__dd_observe_full_evaluation_data": .boolean(false)])
     }
 
     @Test("String evaluation creation")
@@ -50,7 +51,7 @@ internal struct BasicProviderEvaluationTests {
         #expect(evaluation.value == "feature-enabled")
         #expect(evaluation.variant == "variation-a")
         #expect(evaluation.reason == "rule_match")
-        #expect(evaluation.flagMetadata.isEmpty)
+        #expect(evaluation.flagMetadata == ["__dd_observe_full_evaluation_data": .boolean(false)])
     }
 
     @Test("Double evaluation creation")
@@ -68,7 +69,7 @@ internal struct BasicProviderEvaluationTests {
         #expect(evaluation.value == 42.5)
         #expect(evaluation.variant == "high")
         #expect(evaluation.reason == "percentage_rollout")
-        #expect(evaluation.flagMetadata.isEmpty)
+        #expect(evaluation.flagMetadata == ["__dd_observe_full_evaluation_data": .boolean(false)])
     }
 
     @Test("Integer evaluation creation")
@@ -86,7 +87,7 @@ internal struct BasicProviderEvaluationTests {
         #expect(evaluation.value == Int64(1_000))
         #expect(evaluation.variant == "large")
         #expect(evaluation.reason == "default")
-        #expect(evaluation.flagMetadata.isEmpty)
+        #expect(evaluation.flagMetadata == ["__dd_observe_full_evaluation_data": .boolean(false)])
     }
 
     @Test("Large integer conversion")
@@ -104,7 +105,7 @@ internal struct BasicProviderEvaluationTests {
         #expect(evaluation.value == Int64(Int.max))
         #expect(evaluation.variant == "maximum")
         #expect(evaluation.reason == "boundary_test")
-        #expect(evaluation.flagMetadata.isEmpty)
+        #expect(evaluation.flagMetadata == ["__dd_observe_full_evaluation_data": .boolean(false)])
     }
 }
 
@@ -138,7 +139,7 @@ internal struct ComplexValueEvaluationTests {
 
         #expect(evaluation.variant == "complex-config")
         #expect(evaluation.reason == "experiment")
-        #expect(evaluation.flagMetadata.isEmpty)
+        #expect(evaluation.flagMetadata == ["__dd_observe_full_evaluation_data": .boolean(false)])
     }
 
     @Test("Complex nested object evaluation")
@@ -203,7 +204,7 @@ internal struct ComplexValueEvaluationTests {
 
         #expect(evaluation.variant == "full-config")
         #expect(evaluation.reason == "admin_override")
-        #expect(evaluation.flagMetadata.isEmpty)
+        #expect(evaluation.flagMetadata == ["__dd_observe_full_evaluation_data": .boolean(false)])
     }
 }
 
@@ -221,11 +222,14 @@ internal struct ProviderEvaluationMetadataTests {
 
         let evaluation = ProviderEvaluation(flagDetails)
 
-        #expect(evaluation.flagMetadata["allocationKey"] == FlagMetadataValue.string("alloc-abc"))
+        #expect(evaluation.flagMetadata == [
+            "__dd_observe_full_evaluation_data": .boolean(false),
+            "allocationKey": .string("alloc-abc"),
+        ])
     }
 
-    @Test("Empty metadata produces empty flagMetadata")
-    func emptyMetadataProducesEmptyFlagMetadata() async throws {
+    @Test("Missing allocation still carries protected consent")
+    func missingAllocationCarriesProtectedConsent() async throws {
         let flagDetails = FlagDetails<Bool>(
             key: "test-flag",
             value: true,
@@ -235,12 +239,51 @@ internal struct ProviderEvaluationMetadataTests {
 
         let evaluation = ProviderEvaluation(flagDetails)
 
-        #expect(evaluation.flagMetadata.isEmpty)
+        #expect(evaluation.flagMetadata == ["__dd_observe_full_evaluation_data": .boolean(false)])
     }
 }
 
 @Suite("ProviderEvaluation Edge Cases")
 internal struct ProviderEvaluationEdgeCaseTests {
+    @Test("Native evaluation errors map to OpenFeature error details")
+    func providerEvaluationMapsNativeErrors() {
+        let cases: [(FlagEvaluationError, ErrorCode, String)] = [
+            (.providerNotReady, .providerNotReady, "The value was resolved before the provider was ready"),
+            (.flagNotFound, .flagNotFound, "Could not find flag for key: flag"),
+            (.typeMismatch, .typeMismatch, "Type mismatch"),
+            (
+                .general,
+                .general,
+                "General error: Flag assignments are not available for the current subject. The download can be in progress, rejected, or failed."
+            ),
+            (.invalidContext, .invalidContext, "Invalid or missing context"),
+            (.parseError, .parseError, "Parse error: The flag assignment cannot be parsed."),
+        ]
+        for (error, expectedCode, expectedMessage) in cases {
+            // A native reason must not replace the OpenFeature error reason.
+            let boolean = ProviderEvaluation(FlagDetails<Bool>(key: "flag", value: false, reason: "DEFAULT", error: error))
+            let string = ProviderEvaluation(FlagDetails<String>(key: "flag", value: "default", error: error))
+            let integer = ProviderEvaluation<Int64>(FlagDetails<Int>(key: "flag", value: 0, error: error))
+            let double = ProviderEvaluation(FlagDetails<Double>(key: "flag", value: 0, error: error))
+            let object = ProviderEvaluation<Value>(FlagDetails<AnyValue>(key: "flag", value: .null, error: error))
+
+            #expect(boolean.value == false)
+            #expect(string.value == "default")
+            #expect(integer.value == 0)
+            #expect(double.value == 0)
+            #expect(object.value == .null)
+            for code in [boolean.errorCode, string.errorCode, integer.errorCode, double.errorCode, object.errorCode] {
+                #expect(code == expectedCode)
+            }
+            for reason in [boolean.reason, string.reason, integer.reason, double.reason, object.reason] {
+                #expect(reason == "ERROR")
+            }
+            for message in [boolean.errorMessage, string.errorMessage, integer.errorMessage, double.errorMessage, object.errorMessage] {
+                #expect(message == expectedMessage)
+            }
+        }
+    }
+
     @Test("Evaluation with nil variant and reason")
     func providerEvaluationWithNilVariantAndReason() async throws {
         let flagDetails = FlagDetails<Bool>(
@@ -256,16 +299,16 @@ internal struct ProviderEvaluationEdgeCaseTests {
         #expect(evaluation.value == false)
         #expect(evaluation.variant == nil)
         #expect(evaluation.reason == nil)
-        #expect(evaluation.flagMetadata.isEmpty)
+        #expect(evaluation.flagMetadata == ["__dd_observe_full_evaluation_data": .boolean(false)])
     }
 
     @Test("Evaluation with context")
     func providerEvaluationWithContext() async throws {
         // Note: Context is created but not passed to ProviderEvaluation since
         // it's handled at a higher level in the OpenFeature architecture
-        _ = MutableContext(
+        _ = ImmutableContext(
             targetingKey: "user123",
-            structure: MutableStructure(attributes: [
+            structure: ImmutableStructure(attributes: [
                 "plan": Value.string("premium"),
                 "region": Value.string("us-east"),
             ])
@@ -284,6 +327,34 @@ internal struct ProviderEvaluationEdgeCaseTests {
         #expect(evaluation.value == "enabled")
         #expect(evaluation.variant == "premium-variant")
         #expect(evaluation.reason == "user_segment")
-        #expect(evaluation.flagMetadata.isEmpty)
+        #expect(evaluation.flagMetadata == ["__dd_observe_full_evaluation_data": .boolean(false)])
+    }
+}
+
+@Suite("Evaluation-time privacy metadata")
+internal struct EvaluationPrivacyMetadataTests {
+    @Test("ProviderEvaluation.init maps errors and carries consent (internal mapping; the provider throws first)", arguments: [false, true])
+    func consentAndErrors(consent: Bool) {
+        let cases: [(FlagEvaluationError?, ErrorCode?)] = [
+            (nil, nil), (.providerNotReady, .providerNotReady), (.flagNotFound, .flagNotFound), (.typeMismatch, .typeMismatch),
+            (.invalidContext, .invalidContext), (.general, .general)
+        ]
+        for (error, code) in cases {
+            func details<T: Equatable>(_ value: T) -> FlagDetails<T> {
+                var result = FlagDetails(key: "flag", value: value, error: error, allocationKey: "allocation")
+                result.observeFullEvaluationData = consent
+                return result
+            }
+            func check<T>(_ result: ProviderEvaluation<T>) {
+                #expect(result.flagMetadata == ["__dd_observe_full_evaluation_data": .boolean(consent), "allocationKey": .string("allocation")])
+                #expect(result.errorCode == code)
+                #expect((result.errorMessage == nil) == (error == nil))
+            }
+            check(ProviderEvaluation(details(true)))
+            check(ProviderEvaluation(details("value")))
+            check(ProviderEvaluation(details(1.5)))
+            check(ProviderEvaluation<Int64>(details(1)))
+            check(ProviderEvaluation<Value>(details(AnyValue.string("value"))))
+        }
     }
 }

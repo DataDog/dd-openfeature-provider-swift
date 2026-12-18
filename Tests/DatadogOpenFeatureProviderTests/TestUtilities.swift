@@ -5,7 +5,10 @@
  */
 
 import Foundation
+import Combine
+@_spi(Internal)
 import DatadogFlags
+import OpenFeature
 @testable import DatadogOpenFeatureProvider
 
 // MARK: - Shared Test Utilities
@@ -16,34 +19,65 @@ internal class DatadogFlagsClientMock: FlagsClientProtocol {
         let value: AnyValue
         let variant: String?
         let reason: String?
+        let allocationKey: String?
+        let observeFullEvaluationData: Bool
     }
 
     private var flags: [String: FlagData] = [:]
     var lastSetContext: FlagsEvaluationContext?
     let mockStateManager = MockFlagsStateObservable()
     var setEvaluationContextResult: Result<Void, FlagsError> = .success(())
+    /// When `true`, `setEvaluationContext` stores its completion in `pendingCompletions`
+    /// instead of calling it, so tests can complete overlapping requests in any order.
+    var holdsSetEvaluationContextCompletions = false
+    private let pendingLock = NSLock()
+    private var _pendingCompletions: [(Result<Void, FlagsError>) -> Void] = []
+
+    var pendingCompletions: [(Result<Void, FlagsError>) -> Void] {
+        pendingLock.withLock { _pendingCompletions }
+    }
 
     var state: FlagsStateObservable { mockStateManager }
 
-    func setupFlag(key: String, value: AnyValue, variant: String? = nil, reason: String? = nil) {
-        flags[key] = FlagData(value: value, variant: variant, reason: reason)
+    func setupFlag(
+        key: String,
+        value: AnyValue,
+        variant: String? = nil,
+        reason: String? = nil,
+        allocationKey: String? = nil,
+        observeFullEvaluationData: Bool = false
+    ) {
+        flags[key] = FlagData(
+            value: value,
+            variant: variant,
+            reason: reason,
+            allocationKey: allocationKey,
+            observeFullEvaluationData: observeFullEvaluationData
+        )
     }
 
     func setEvaluationContext(_ context: FlagsEvaluationContext, completion: @escaping (Result<Void, FlagsError>) -> Void) {
         lastSetContext = context
-        completion(setEvaluationContextResult)
+        if holdsSetEvaluationContextCompletions {
+            pendingLock.withLock { _pendingCompletions.append(completion) }
+        } else {
+            completion(setEvaluationContextResult)
+        }
     }
 
     func getDetails<T>(key: String, defaultValue: T) -> FlagDetails<T> where T: Equatable, T: FlagValue {
         if let flag = flags[key] {
             if let value = convertAnyValueToType(flag.value, as: T.self) {
-                return FlagDetails(
+                var details = FlagDetails(
                     key: key,
                     value: value,
                     variant: flag.variant,
                     reason: flag.reason,
-                    error: nil
+                    error: nil,
+                    allocationKey: flag.allocationKey
                 )
+                details.observeFullEvaluationData = flag.observeFullEvaluationData
+                return details
             }
         }
         return FlagDetails(
@@ -119,5 +153,48 @@ internal class MockFlagsStateObservable: FlagsStateObservable {
 
     func removeListener(_ listener: FlagsStateListener) {
         listeners.removeAll { $0.value === listener || $0.value == nil }
+    }
+}
+
+// MARK: - Provider Event Recorder
+
+/// Records the events of `DatadogProvider.observe()`. `ProviderStatusTracker` delivers events
+/// on its own queue, so tests wait for the events they expect.
+internal final class ProviderEventRecorder {
+    private let lock = NSLock()
+    private var _events: [ProviderEvent] = []
+    private var cancellable: AnyCancellable?
+
+    var events: [ProviderEvent] {
+        lock.withLock { _events }
+    }
+
+    init(_ provider: DatadogProvider) {
+        cancellable = provider.observe().sink { [weak self] event in
+            guard let self else {
+                return
+            }
+            self.lock.withLock { self._events.append(event) }
+        }
+    }
+
+    /// Waits until at least `count` events arrive, or until the timeout expires.
+    @discardableResult
+    func waitForEvents(count: Int, timeout: TimeInterval = 2) async throws -> [ProviderEvent] {
+        let deadline = Date().addingTimeInterval(timeout)
+        while events.count < count && Date() < deadline {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        return events
+    }
+
+    /// Lets queued deliveries arrive, for tests that expect no more events.
+    func settle() async throws -> [ProviderEvent] {
+        try await Task.sleep(nanoseconds: 50_000_000)
+        return events
+    }
+
+    func cancel() {
+        cancellable?.cancel()
     }
 }

@@ -5,8 +5,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/DataDog/dd-sdk-ios.git",
       "state" : {
-        "revision" : "ae95600298514d88330db28fb4e3d4954f7469a9",
-        "version" : "3.17.0"
+        "revision" : "c2805533e0ee3d9f12784256e29ebbfce049c4ee",
+        "version" : "3.24.0"
       }
     },
     {
@@ -37,12 +37,21 @@
       }
     },
     {
+      "identity" : "swift-log",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-log",
+      "state" : {
+        "revision" : "c9c6bb9d275ec0d95c3ad16391f3f045dc623104",
+        "version" : "1.16.2"
+      }
+    },
+    {
       "identity" : "swift-sdk",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/open-feature/swift-sdk.git",
       "state" : {
-        "revision" : "2a7cf8a106bd5beb6d1508546d2c5ef1b6dab865",
-        "version" : "0.3.1"
+        "revision" : "210b9391fd6c73d3147eca131fbcbc549911a7f2",
+        "version" : "0.7.1"
       }
     }
   ],
