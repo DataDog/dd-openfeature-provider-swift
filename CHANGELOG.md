@@ -1,4 +1,4 @@
-# Unreleased
+# 0.4.0 / 2026-12-18
 
 - [CHANGED] Require OpenFeature Swift SDK `>= 0.7.1, < 0.8.0`. OpenFeature 0.6.0 and later require iOS 15, macOS 12, watchOS 8, and tvOS 15. The provider minimums are unchanged. Replace `MutableContext` and `MutableStructure` with `ImmutableContext` and `ImmutableStructure`. `ProviderEvent` cases now carry optional `ProviderEventDetails`: compare with `.ready()` instead of `.ready`, and match `case .error(let details)` instead of `.error(errorCode:message:)`. Apps that must stay on OpenFeature 0.3.x must remain on provider `>= 0.3.0, < 0.4.0`.
 - [CHANGED] Error evaluations report the specification reason `ERROR` instead of `error`, because OpenFeature 0.7.0 uses specification `Reason` raw values.
