@@ -71,7 +71,8 @@ final class EvaluationTelemetryLocalIntakeTests: XCTestCase {
             XCTAssertEqual(targeting["dd_experimentation_opt_out_at"] as? String, cutoff)
             let reused = DatadogProvider(configuration: .init(experimentationOptOutMode: .disabled), core: core)
             let nextContext = ImmutableContext(targetingKey: "reused-subject", structure: ImmutableStructure(attributes: ["dd_experimentation_opt_out_at": .string(cutoff)]))
-            try await reused.onContextSet(oldContext: context, newContext: nextContext)
+            await reused.onContextSet(oldContext: context, newContext: nextContext).value
+            XCTAssertEqual(reused.status, .ready)
             XCTAssertEqual(server.assignmentCount, 2)
             let reusedAttributes = try assignmentAttributes(server)
             let reusedOptions = try XCTUnwrap(reusedAttributes["evaluation_options"] as? [String: Any])
@@ -95,14 +96,17 @@ final class EvaluationTelemetryLocalIntakeTests: XCTestCase {
         Flags.enable(with: .init(customFlagsEndpoint: try server.url("assignments"), customEvaluationEndpoint: try server.url("evaluations")), in: core)
         let provider = DatadogProvider(configuration: .init(experimentationOptOutMode: .immediate), core: core)
         let context = ImmutableContext(targetingKey: "subject", structure: ImmutableStructure(attributes: ["dd_experimentation_opt_out_at": .boolean(true)]))
-        do {
-            try await provider.initialize(initialContext: context)
-            XCTFail("Malformed experimentation timestamps must fail initialization")
-        } catch FlagsError.invalidContext {
-            // The native client rejects malformed input before making a request.
-        } catch {
-            XCTFail("Expected invalidContext, received \(error)")
+        let errorReceived = expectation(description: "initialization error event")
+        let cancellable = provider.observe().sink { event in
+            if case .error(let details?) = event, details.errorCode == .invalidContext {
+                errorReceived.fulfill()
+            }
         }
+        await provider.initialize(initialContext: context).value
+        // The native client rejects malformed input before making a request.
+        XCTAssertEqual(provider.status, .error)
+        await fulfillment(of: [errorReceived], timeout: 5)
+        cancellable.cancel()
         let evaluations: [() throws -> Void] = [
             { _ = try provider.getBooleanEvaluation(key: "flag", defaultValue: false, context: nil) },
             { _ = try provider.getStringEvaluation(key: "flag", defaultValue: "default", context: nil) },
@@ -118,7 +122,8 @@ final class EvaluationTelemetryLocalIntakeTests: XCTestCase {
         await api.setProviderAndWait(provider: provider, initialContext: context)
         let details = api.getClient().getBooleanDetails(key: "flag", defaultValue: false)
         XCTAssertFalse(details.value)
-        XCTAssertEqual(details.errorCode, .general)
+        // Since OpenFeature 0.6.0, evaluations reach the provider in every status.
+        XCTAssertEqual(details.errorCode, .invalidContext)
         XCTAssertEqual(server.assignmentCount, 0)
     }
 
@@ -335,7 +340,7 @@ final class EvaluationTelemetryLocalIntakeTests: XCTestCase {
         let api = OpenFeatureAPI()
         defer { api.clearProvider() }
         await api.setProviderAndWait(provider: provider, initialContext: context(.boolean(false)))
-        try await normal.initialize(initialContext: context(.boolean(true)))
+        await normal.initialize(initialContext: context(.boolean(true))).value
         let client = api.getClient()
         let monitor = RUMMonitor.shared(in: core)
         monitor.startView(key: "transitions", name: "Transitions")
@@ -355,13 +360,13 @@ final class EvaluationTelemetryLocalIntakeTests: XCTestCase {
         // Repeating a complete context preserves explicit refresh behavior.
         let held = expectation(description: "assignment refresh held")
         server.holdAssignments { held.fulfill() }
-        let refresh = Task { try await provider.onContextSet(oldContext: context(.boolean(true)), newContext: context(.boolean(true))) }
+        let refresh = Task { await provider.onContextSet(oldContext: context(.boolean(true)), newContext: context(.boolean(true))).value }
         await fulfillment(of: [held], timeout: 5)
         let nativeClient = FlagsClient.shared(named: "controlled", in: core)
         XCTAssertEqual(nativeClient.state.currentState, .reconciling)
         XCTAssertEqual(server.assignmentCount, 6)
         server.releaseAssignments(status: 500)
-        try await refresh.value
+        await refresh.value
         XCTAssertEqual(nativeClient.state.currentState, .stale)
 
         let changedHeld = expectation(description: "changed context refresh held")
@@ -420,21 +425,21 @@ final class EvaluationTelemetryLocalIntakeTests: XCTestCase {
         let provider = DatadogProvider(configuration: .init(enableEvaluationTelemetryOptOutParameter: true), core: core)
         let held = expectation(description: "initial assignments held")
         server.holdAssignments { held.fulfill() }
-        let initialize = Task { try await provider.initialize(initialContext: context(.boolean(false))) }
+        let initialize = Task { await provider.initialize(initialContext: context(.boolean(false))).value }
         await fulfillment(of: [held], timeout: 5)
         let changedHeld = expectation(description: "opt-out refresh held")
         server.holdAssignments { changedHeld.fulfill() }
-        let changeContext = Task { try await provider.onContextSet(oldContext: context(.boolean(false)), newContext: context(.boolean(true))) }
+        let changeContext = Task { await provider.onContextSet(oldContext: context(.boolean(false)), newContext: context(.boolean(true))).value }
         await fulfillment(of: [changedHeld], timeout: 5)
         XCTAssertThrowsError(try provider.getBooleanEvaluation(key: "not-ready", defaultValue: false, context: nil)) {
             XCTAssertEqual($0 as? OpenFeatureError, .providerNotReadyError)
         }
         XCTAssertEqual(server.assignmentCount, 2)
         server.releaseAssignments(status: 200)
-        try await initialize.value
-        try await changeContext.value
+        await initialize.value
+        await changeContext.value
         XCTAssertTrue(try provider.getBooleanEvaluation(key: "hidden-flag", defaultValue: false, context: nil).value)
-        try await provider.onContextSet(oldContext: context(.boolean(true)), newContext: context(.boolean(false)))
+        await provider.onContextSet(oldContext: context(.boolean(true)), newContext: context(.boolean(false))).value
         XCTAssertTrue(try provider.getBooleanEvaluation(key: "visible-flag", defaultValue: false, context: nil).value)
         XCTAssertEqual(server.assignmentCount, 3)
         Datadog.internalFlushAndDeinitialize(instanceName: instanceName)

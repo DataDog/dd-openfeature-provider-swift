@@ -276,7 +276,7 @@ internal struct ProviderEvaluationEdgeCaseTests {
                 #expect(code == expectedCode)
             }
             for reason in [boolean.reason, string.reason, integer.reason, double.reason, object.reason] {
-                #expect(reason == Reason.error.rawValue)
+                #expect(reason == "ERROR")
             }
             for message in [boolean.errorMessage, string.errorMessage, integer.errorMessage, double.errorMessage, object.errorMessage] {
                 #expect(message == expectedMessage)

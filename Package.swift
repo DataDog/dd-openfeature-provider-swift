@@ -19,7 +19,7 @@ let package = Package(
         ),
     ],
     dependencies: [
-        .package(url: "https://github.com/open-feature/swift-sdk.git", "0.5.0"..<"0.6.0"),
+        .package(url: "https://github.com/open-feature/swift-sdk.git", "0.7.1"..<"0.8.0"),
         .package(url: "https://github.com/DataDog/dd-sdk-ios.git", from: "3.24.0"),
     ],
     targets: [

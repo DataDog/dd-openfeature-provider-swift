@@ -560,7 +560,7 @@ struct ExposureHookNativeErrorTests {
     }
 }
 
-/// OpenFeature 0.5.0 has no mutable context, so this test-only context checks that `ExposureHook` copies the context.
+/// OpenFeature 0.4.0 removed `MutableContext`, so this test-only context checks that `ExposureHook` copies the context.
 private final class MutableTestContext: EvaluationContext {
     var targetingKey: String
     init(targetingKey: String) { self.targetingKey = targetingKey }
