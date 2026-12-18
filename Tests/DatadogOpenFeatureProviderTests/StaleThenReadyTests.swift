@@ -12,8 +12,9 @@ import DatadogFlags
 @testable import DatadogOpenFeatureProvider
 
 /// A native client that serves cached assignments at once and completes the context update after a
-/// simulated fetch. A native prefer-cache startup mode would do this. Datadog SDK 3.23.0 does not:
-/// it reports `.stale` only after a failed fetch or after the 5-second initialization timeout.
+/// simulated fetch. A native prefer-cache startup mode would do this. Datadog SDK 3.24.0 does not:
+/// it reports `.stale` only after a failed fetch or the initialization timeout (5 seconds by
+/// default), or when the served flags reach `Flags.Configuration.staleAfter`.
 private final class StaleThenReadyFlagsClient: FlagsClientProtocol {
     private let lock = NSLock()
     private var assignments: [String: AnyValue]

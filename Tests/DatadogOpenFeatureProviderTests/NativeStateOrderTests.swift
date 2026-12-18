@@ -10,7 +10,7 @@ import OpenFeature
 import DatadogFlags
 @testable import DatadogOpenFeatureProvider
 
-/// Copies the dd-sdk-ios 3.23.0 order for a context update after the first one: the state is
+/// Copies the dd-sdk-ios 3.24.0 order for a context update after the first one: the state is
 /// `.reconciling` at once, and listeners receive the outcome before the completion runs.
 private final class NativeOrderFlagsClientMock: DatadogFlagsClientMock {
     var copiesNativeOrder = false
@@ -59,6 +59,7 @@ internal struct NativeStateOrderTests {
         mock.pendingCompletions[0](.success(()))
         await initialization.value
         #expect(provider.status == .ready)
+        try await recorder.waitForEvents(count: 1)
         #expect(try await recorder.settle() == [.ready()])
     }
 
@@ -73,6 +74,7 @@ internal struct NativeStateOrderTests {
 
         await provider.onContextSet(oldContext: nil, newContext: ImmutableContext(targetingKey: "user-b")).value
 
+        try await recorder.waitForEvents(count: 3)
         #expect(try await recorder.settle() == [.ready(), .reconciling(), .contextChanged()])
         #expect(provider.status == .ready)
     }
@@ -199,6 +201,69 @@ internal struct NativeStateOrderTests {
         #expect(provider.status == .reconciling)
         mock.pendingCompletions[1](.success(()))
         await newUpdate.value
+        #expect(provider.status == .ready)
+    }
+}
+
+/// A native observable whose callbacks can still arrive after `removeListener`, like a callback
+/// that is already in flight on another thread.
+private final class InFlightStateObservable: FlagsStateObservable {
+    var currentState: FlagsClientState = .notReady
+    private var listeners: [FlagsStateListener] = []
+
+    func addListener(_ listener: FlagsStateListener) {
+        listeners.append(listener)
+        listener.flagsStateDidChange(currentState)
+    }
+
+    func removeListener(_ listener: FlagsStateListener) {}
+
+    func send(_ state: FlagsClientState) {
+        currentState = state
+        listeners.forEach { $0.flagsStateDidChange(state) }
+    }
+}
+
+private final class InFlightFlagsClientMock: DatadogFlagsClientMock {
+    let inFlightState = InFlightStateObservable()
+    override var state: FlagsStateObservable { inFlightState }
+}
+
+@Suite("Lifecycle guards")
+struct LifecycleGuardTests {
+    @Test("A native callback that arrives after shutdown does not change the status")
+    func nativeCallbackAfterShutdown() async throws {
+        let mock = InFlightFlagsClientMock()
+        let provider = DatadogProvider(flagsClient: mock)
+        await provider.initialize(initialContext: nil).value
+        await provider.shutdown().value
+
+        mock.inFlightState.send(.error)
+
+        #expect(provider.status == .notReady)
+    }
+
+    @Test("Native reconciling during initialize does not replace an early stale status")
+    func reconcilingDuringInitializeKeepsStale() async throws {
+        let mock = DatadogFlagsClientMock()
+        mock.holdsSetEvaluationContextCompletions = true
+        let provider = DatadogProvider(flagsClient: mock)
+        let initialization = Task {
+            await provider.initialize(initialContext: ImmutableContext(targetingKey: "user-a")).value
+        }
+        for _ in 0..<1_000 where mock.pendingCompletions.isEmpty {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        try #require(mock.pendingCompletions.count == 1)
+
+        mock.mockStateManager.simulateStateChange(.stale)
+        #expect(provider.status == .stale)
+        mock.mockStateManager.simulateStateChange(.reconciling)
+        #expect(provider.status == .stale)
+
+        mock.mockStateManager.simulateStateChange(.ready)
+        mock.pendingCompletions[0](.success(()))
+        await initialization.value
         #expect(provider.status == .ready)
     }
 }
